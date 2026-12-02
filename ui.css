@@ -1,0 +1,113 @@
+/* ==========================================================================
+   Estilos de la APP en pantalla (Streamlit). No afectan al catálogo ni al PDF
+   (esos viven en style.css). Colores, fuentes y radios base salen del tema
+   en .streamlit/config.toml; acá solo van los ajustes que el tema no cubre.
+   ========================================================================== */
+
+:root {
+    --z-ink: #1F1A17;
+    --z-muted: #6B6259;
+    --z-accent: #F29F05;
+    --z-accent-hover: #E08E00;
+    --z-focus: #B86A00;
+    --z-border: #DDD3C6;
+    --z-cream: #FAF6F0;
+}
+
+/* Ancho de lectura cómodo y menos aire arriba */
+[data-testid="stMainBlockContainer"] {
+    max-width: 1320px;
+    padding-top: 2.25rem;
+}
+
+/* Títulos: sin cortes feos de línea */
+h1, h2, h3 {
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+}
+
+/* Etiqueta chica de cada paso ("Paso 1") */
+.z-paso {
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--z-muted);
+    margin-bottom: 0.15rem;
+}
+
+/* Encabezado de la app */
+.stApp h1.z-header-titulo {
+    margin: 0;
+    padding: 0;
+    font-size: 1.6rem;
+    line-height: 1.15;
+}
+.z-header-bajada {
+    margin: 0.25rem 0 1.25rem;
+    color: var(--z-muted);
+}
+
+/* Estado vacío de la vista previa */
+.z-vacio {
+    min-height: 420px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 2rem;
+    border-radius: 10px;
+    background: var(--z-cream);
+}
+.z-vacio h3 { margin: 0; }
+.z-vacio p { margin: 0; color: var(--z-muted); max-width: 44ch; }
+.z-vacio ol { margin: 0.25rem 0 0; padding-left: 1.2rem; color: var(--z-ink); }
+.z-vacio li { margin: 0.15rem 0; }
+
+/* Botón principal: naranja de marca con texto oscuro (contraste 8:1; blanco daba 2,2:1) */
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primary"] p {
+    color: var(--z-ink) !important;
+    font-weight: 600;
+}
+[data-testid="stBaseButton-primary"] {
+    transition: background-color 0.15s ease, transform 0.1s ease;
+}
+[data-testid="stBaseButton-primary"]:hover {
+    background-color: var(--z-accent-hover) !important;
+    border-color: var(--z-accent-hover) !important;
+}
+[data-testid="stBaseButton-primary"]:active {
+    transform: translateY(1px);
+}
+
+/* Foco visible y consistente en todo lo que se puede tocar con teclado */
+.stApp button:focus-visible,
+.stApp a:focus-visible,
+.stApp input:focus-visible,
+.stApp [role="checkbox"]:focus-visible,
+.stApp summary:focus-visible {
+    outline: 2px solid var(--z-focus) !important;
+    outline-offset: 2px;
+}
+
+/* Barra lateral: grupos de ajustes como tarjetas planas, sin sombras */
+[data-testid="stSidebar"] [data-testid="stExpander"] details {
+    background: #FFFFFF;
+    border-color: var(--z-border);
+}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary p {
+    font-weight: 600;
+}
+
+/* Métricas del resumen: números alineados */
+[data-testid="stMetricValue"] {
+    font-variant-numeric: tabular-nums;
+    font-size: 1.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-testid="stBaseButton-primary"] { transition: none; }
+}

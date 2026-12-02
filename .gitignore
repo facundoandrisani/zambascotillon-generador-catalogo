@@ -1,0 +1,26 @@
+# Entorno
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Fotos extraídas del ZIP en cada ejecución
+temp_imagenes/
+
+# Secretos
+.env
+.streamlit/secrets.toml
+
+# Grafo de graphify (local, se regenera con /graphify . --update)
+graphify-out/
+
+# Skills instaladas con `npx skills` (herramientas locales) y archivos de muestra de la vista previa
+.agents/
+skills-lock.json
+static/
+
+# Config local de Claude Code (rutas de esta PC)
+.claude/launch.json
+.claude/settings.local.json

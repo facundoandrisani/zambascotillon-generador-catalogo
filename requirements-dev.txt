@@ -1,0 +1,4 @@
+pytest==9.2.0
+ruff==0.17.6
+# Solo para generar un .xls de prueba en los tests (pandas no escribe .xls).
+xlwt==1.3.0

@@ -1,0 +1,15 @@
+# Imagen para ver la app en local (en Windows, Smart App Control bloquea pandas fuera de Docker).
+# Construir (una vez, o cuando cambien requirements/packages):
+#   docker build -t zambas-dev -f Dockerfile.dev .
+# Correr con recarga automática al guardar archivos:
+#   docker run --rm -p 8501:8501 -v "${PWD}:/app" zambas-dev
+FROM python:3.11-slim
+WORKDIR /app
+COPY packages.txt requirements.txt ./
+RUN apt-get update -qq \
+    && xargs -a packages.txt apt-get install -y -qq --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install -q --no-cache-dir --root-user-action=ignore -r requirements.txt
+EXPOSE 8501
+CMD ["streamlit", "run", "app.py", "--server.headless=true", "--server.address=0.0.0.0", \
+     "--server.runOnSave=true", "--server.fileWatcherType=poll"]
