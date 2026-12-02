@@ -1,18 +1,34 @@
 """Lógica de datos del catálogo, separada de la interfaz de Streamlit para poder testearla."""
 import base64
-import mimetypes
+import io
 import os
+import re
+import unicodedata
 import zipfile
+from urllib.parse import quote
 
 import pandas as pd
+from PIL import Image
 
 # Filas (base 0) donde están los encabezados en los Excel que exporta el sistema de gestión.
 FILA_ENCABEZADO_STOCK = 2
 FILA_ENCABEZADO_PRECIO = 6
 
-IMAGEN_SIN_FOTO = "https://via.placeholder.com/400?text=Sin+Foto"
+# Imagen genérica para productos sin foto: SVG incluido en la app (antes era via.placeholder.com,
+# un servicio que ya no existe; el PDF intentaba bajarla por cada producto sin foto).
+_SVG_SIN_FOTO = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">'
+    '<rect width="120" height="120" fill="#EFEAE3"/>'
+    '<g fill="none" stroke="#B5AA9C" stroke-width="4" stroke-linejoin="round">'
+    '<rect x="30" y="38" width="60" height="44" rx="6"/>'
+    '<circle cx="60" cy="60" r="11"/><path d="M48 38l5-8h14l5 8"/></g>'
+    '<text x="60" y="102" font-family="sans-serif" font-size="11" fill="#8C8278" text-anchor="middle">Sin foto</text>'
+    '</svg>'
+)
+IMAGEN_SIN_FOTO = "data:image/svg+xml;charset=utf-8," + quote(_SVG_SIN_FOTO)
 
 EXTENSIONES_IMAGEN = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+LADO_MINIATURA_PX = 480
 # Límites del ZIP de fotos (descomprimido) para no agotar la memoria del servidor.
 MAX_BYTES_ZIP = 300 * 1024 * 1024
 MAX_ARCHIVOS_ZIP = 5000
@@ -114,11 +130,33 @@ def oscurecer(color_hex, factor=0.7):
     return '#{:02X}{:02X}{:02X}'.format(*(round(c * factor) for c in (r, g, b)))
 
 
-def imagenes_de_zip(archivo_zip, max_bytes=MAX_BYTES_ZIP, max_archivos=MAX_ARCHIVOS_ZIP):
-    """Lee las imágenes del ZIP en memoria y devuelve {sku en minúsculas: data URI}.
+# --- FOTOS ---
+# Las fotos del ZIP pueden llamarse por código ("00133.webp", "133.webp") o por nombre del producto,
+# como las exporta la tienda online ("globo-metalizado-16-signo-interrogacion-0.webp").
 
-    El SKU es el nombre del archivo sin extensión; se ignoran carpetas, archivos que no son imagen
-    y la basura de macOS (__MACOSX/._foto.png). Si dos archivos tienen el mismo SKU, gana el primero.
+
+def slug(texto):
+    """'GLOBO METALIZADO 18" PRIMER AÑITO' -> 'globo-metalizado-18-primer-anito'."""
+    t = unicodedata.normalize('NFKD', str(texto)).encode('ascii', 'ignore').decode().lower()
+    return re.sub(r'[^a-z0-9]+', '-', t).strip('-')
+
+
+def _sin_ceros(codigo):
+    return codigo.lstrip('0') or '0'
+
+
+def _slug_de_foto(nombre_sin_ext):
+    """Quita los sufijos que agrega la tienda: número de foto ("-0") e id aleatorio ("-1xijp")."""
+    s = re.sub(r'-\d+$', '', nombre_sin_ext)
+    return re.sub(r'-[a-z0-9]{5}$', '', s) if re.search(r'\d', s[-5:]) else s
+
+
+def indice_zip(archivo_zip, max_bytes=MAX_BYTES_ZIP, max_archivos=MAX_ARCHIVOS_ZIP):
+    """Arma el índice de fotos del ZIP sin descomprimirlas: {'codigos': {...}, 'nombres': {...}}.
+
+    'codigos' va de código sin ceros a la izquierda -> archivo; 'nombres' de slug -> archivo.
+    Se ignoran carpetas, archivos que no son imagen y la basura de macOS (__MACOSX/._foto.png).
+    Si dos archivos dan la misma clave, gana el primero.
     Lanza ValueError si el ZIP descomprimido supera los límites, y zipfile.BadZipFile si no es un ZIP.
     """
     with zipfile.ZipFile(archivo_zip) as z:
@@ -128,22 +166,89 @@ def imagenes_de_zip(archivo_zip, max_bytes=MAX_BYTES_ZIP, max_archivos=MAX_ARCHI
             if info.is_dir() or not nombre or nombre.startswith('.'):
                 continue
             if os.path.splitext(nombre)[1].lower() in EXTENSIONES_IMAGEN:
-                imagenes.append((info, nombre))
-        if len(imagenes) > max_archivos:
-            raise ValueError(f"El ZIP tiene {len(imagenes)} imágenes; el máximo es {max_archivos}.")
-        total = sum(info.file_size for info, _ in imagenes)
-        if total > max_bytes:
-            raise ValueError(f"El ZIP descomprimido pesa {total // (1024 * 1024)} MB; el máximo es {max_bytes // (1024 * 1024)} MB.")
+                imagenes.append(info)
+    if len(imagenes) > max_archivos:
+        raise ValueError(f"El ZIP tiene {len(imagenes)} imágenes; el máximo es {max_archivos}.")
+    total = sum(info.file_size for info in imagenes)
+    if total > max_bytes:
+        raise ValueError(f"El ZIP descomprimido pesa {total // (1024 * 1024)} MB; el máximo es {max_bytes // (1024 * 1024)} MB.")
 
-        indice = {}
-        for info, nombre in imagenes:
-            sku = os.path.splitext(nombre)[0].strip().lower()
-            if sku not in indice:
-                mime = mimetypes.guess_type(nombre)[0] or "image/png"
-                indice[sku] = f"data:{mime};base64,{base64.b64encode(z.read(info)).decode('ascii')}"
-    return indice
+    codigos, nombres = {}, {}
+    for info in imagenes:
+        base = os.path.splitext(os.path.basename(info.filename))[0].strip().lower()
+        if base.isdigit():
+            codigos.setdefault(_sin_ceros(base), info.filename)
+        else:
+            codigos.setdefault(base, info.filename)
+            nombres.setdefault(_slug_de_foto(slug(base)), info.filename)
+    return {'codigos': codigos, 'nombres': nombres}
 
 
-def imagen_de_producto(sku, imagenes):
-    """Devuelve la data URI de la foto del SKU, o el placeholder si no hay."""
-    return imagenes.get(str(sku).strip().lower(), IMAGEN_SIN_FOTO)
+def buscar_foto(sku, nombre, indice):
+    """Archivo del ZIP que corresponde al producto, o None. Prueba, en orden:
+
+    1. el código (ignorando ceros a la izquierda: "00113" encuentra "113.webp");
+    2. el nombre del producto igual al nombre de la foto ("PULSERA QUIMICA X50" -> "pulsera-quimica-x50-0.webp");
+    3. un nombre de foto que empieza como el del producto (o al revés), solo si hay una única coincidencia
+       y el nombre tiene al menos 3 palabras, para no pegar fotos de otro producto.
+    """
+    codigo = str(sku).strip().lower()
+    encontrado = indice['codigos'].get(_sin_ceros(codigo) if codigo.isdigit() else codigo)
+    if encontrado:
+        return encontrado
+    s = slug(nombre)
+    if not s:
+        return None
+    if s in indice['nombres']:
+        return indice['nombres'][s]
+    if s.count('-') >= 2:
+        candidatos = [f for k, f in indice['nombres'].items() if k.startswith(s + '-') or s.startswith(k + '-')]
+        if len(candidatos) == 1:
+            return candidatos[0]
+    return None
+
+
+def miniatura(datos, lado_max=LADO_MINIATURA_PX):
+    """Achica la foto (lado mayor <= lado_max) y la devuelve como data URI JPEG; None si no se puede leer.
+
+    A ~60 mm de ancho en el PDF, 480 px dan ~200 dpi: alcanza para imprimir.
+    JPEG y no WebP/PNG: WeasyPrint mete los JPEG tal cual en el PDF, y los demás formatos los guarda
+    decodificados. Con el catálogo real el PDF pasó de 72 MB a ~14 MB y se genera mucho más rápido.
+    La transparencia (pocas fotos la tienen) queda sobre blanco, el fondo del círculo de la tarjeta.
+    """
+    try:
+        with Image.open(io.BytesIO(datos)) as img:
+            img.draft('RGB', (lado_max, lado_max))  # en JPEG decodifica ya achicado (más rápido)
+            img.thumbnail((lado_max, lado_max), reducing_gap=2.0)
+            rgba = img.convert('RGBA')
+            fondo = Image.new('RGB', rgba.size, (255, 255, 255))
+            fondo.paste(rgba, mask=rgba.getchannel('A'))
+            salida = io.BytesIO()
+            fondo.save(salida, format='JPEG', quality=82, optimize=True)
+    except Exception:
+        return None
+    return f"data:image/jpeg;base64,{base64.b64encode(salida.getvalue()).decode('ascii')}"
+
+
+def fotos_del_catalogo(archivo_zip, df_catalogo, indice):
+    """Devuelve ({sku: data URI de la miniatura}, [skus sin foto]) para los productos del catálogo.
+
+    Solo se descomprimen y achican las fotos de productos del catálogo, no todo el ZIP.
+    """
+    fotos, sin_foto, cache = {}, [], {}
+    with zipfile.ZipFile(archivo_zip) as z:
+        for sku, nombre in zip(df_catalogo['SKU'], df_catalogo['Nombre'], strict=True):
+            archivo = buscar_foto(sku, nombre, indice)
+            if archivo and archivo not in cache:
+                cache[archivo] = miniatura(z.read(archivo))
+            uri = cache.get(archivo) if archivo else None
+            if uri:
+                fotos[str(sku)] = uri
+            else:
+                sin_foto.append(str(sku))
+    return fotos, sin_foto
+
+
+def imagen_de_producto(sku, fotos):
+    """Devuelve la foto del producto o la imagen genérica (incluida en la app, sin internet)."""
+    return fotos.get(str(sku), IMAGEN_SIN_FOTO)
