@@ -64,6 +64,56 @@ def format_precio(valor):
         return f"${valor}"
 
 
+A4_MM = (210, 297)
+MARGEN_MM = 10
+ENCABEZADO_MM = 14 + 5  # alto del encabezado + espacio debajo
+GAP_FILAS_MM = 5
+GAP_COLUMNAS_MM = 4
+CAJA_MINIMA_MM = 12
+
+
+def medidas_hoja(horizontal, columnas, filas, mostrar_sku=True, mostrar_stock=True, mostrar_precio=True):
+    """Medidas (en mm) de la hoja y de la foto de cada tarjeta para que `filas` x `columnas` entren justas.
+
+    Las usa el CSS de la vista previa y del PDF, así los dos se ven igual.
+    """
+    ancho, alto = (A4_MM[1], A4_MM[0]) if horizontal else A4_MM
+    alto_util = alto - 2 * MARGEN_MM - ENCABEZADO_MM
+    alto_fila = (alto_util - GAP_FILAS_MM * (filas - 1)) / filas
+    # Texto bajo la foto: margen + nombre (2 líneas) + código + stock + precio + holgura para bordes y padding.
+    alto_texto = 2 + 8.5 + 3 * mostrar_sku + 4 * mostrar_stock + 7 * mostrar_precio + 5
+    caja = max(CAJA_MINIMA_MM, alto_fila - alto_texto)
+    ancho_columna = (ancho - 2 * MARGEN_MM - GAP_COLUMNAS_MM * (columnas - 1)) / columnas
+    circulo = 0.86 * min(caja, ancho_columna - 4)
+    return {
+        'ancho': ancho,
+        'alto': alto,
+        'caja_alto': round(caja, 1),
+        'circulo': round(circulo, 1),
+        'gap_filas': GAP_FILAS_MM,
+        'gap_columnas': GAP_COLUMNAS_MM,
+        'alto_fila': round(alto_fila, 1),
+        'alto_texto': alto_texto,
+        'portada_img_alto': round(alto * 0.42, 1),
+    }
+
+
+def filas_maximas(horizontal, mostrar_sku=True, mostrar_stock=True, mostrar_precio=True, tope=4):
+    """Cuántas filas entran en la hoja sin que la foto quede más chica que CAJA_MINIMA_MM."""
+    for filas in range(tope, 1, -1):
+        m = medidas_hoja(horizontal, 1, filas, mostrar_sku, mostrar_stock, mostrar_precio)
+        if m['alto_fila'] - m['alto_texto'] >= CAJA_MINIMA_MM:
+            return filas
+    return 1
+
+
+def oscurecer(color_hex, factor=0.7):
+    """Versión más oscura de un color (#RRGGBB), para usar el color de marca como texto legible."""
+    h = color_hex.lstrip('#')
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return '#{:02X}{:02X}{:02X}'.format(*(round(c * factor) for c in (r, g, b)))
+
+
 def imagenes_de_zip(archivo_zip, max_bytes=MAX_BYTES_ZIP, max_archivos=MAX_ARCHIVOS_ZIP):
     """Lee las imágenes del ZIP en memoria y devuelve {sku en minúsculas: data URI}.
 
