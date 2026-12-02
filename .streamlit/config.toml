@@ -1,6 +1,24 @@
+# Tema de la app (pantalla). Los colores del catálogo PDF se eligen en la barra lateral y viven en style.css.
+# Contrastes (WCAG): tinta/blanco 17:1, tinta/naranja 8:1 (por eso el botón principal lleva texto oscuro),
+# texto secundario 6:1, enlaces 5,6:1.
 [theme]
 base = "light"
 primaryColor = "#F29F05"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#FFF9F2"
-textColor = "#1A1A1A"
+secondaryBackgroundColor = "#FAF6F0"
+textColor = "#1F1A17"
+linkColor = "#9A5800"
+borderColor = "#DDD3C6"
+showWidgetBorder = true
+showSidebarBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
+baseFontSize = 15
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+headingFont = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&display=swap"
+headingFontWeights = [700, 600, 600]
+headingFontSizes = ["1.6rem", "1.15rem", "1rem"]
+
+[theme.sidebar]
+backgroundColor = "#FAF6F0"
+secondaryBackgroundColor = "#FFFFFF"

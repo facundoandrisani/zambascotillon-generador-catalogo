@@ -1,73 +1,14 @@
 /* ==========================================================================
-   ESTILOS ROBUSTOS STREAMLIT + WEASYPRINT (ENCUADRE A4 PERFECTO Y TIPOGRAFÍA SOBRIA)
+   ESTILOS DEL CATÁLOGO: hojas A4 de la vista previa y del PDF (WeasyPrint).
+   Los estilos de la app en pantalla están en ui.css.
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Cormorant+Garamond:wght@500;600&family=Montserrat:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap');
 
-/* --- 1. FONDO BLANCO Y TEXTOS OSCUROS GLOBALES DE STREAMLIT --- */
-.stApp,
-[data-testid="stAppViewContainer"],
-[data-testid="stHeader"],
-[data-testid="stMainBlockContainer"] {
-    background-color: #FFFFFF !important;
-    color: #1A1A1A !important;
-}
-
-h1, h2, h3, h4, h5, h6, p, span, label, div, .stMarkdown {
+/* --- 1. TIPOGRAFÍA Y COLOR BASE DE LAS HOJAS --- */
+h1, h2, h3, h4, h5, h6, p, span, label, div {
     color: #1A1A1A !important;
     font-family: 'Montserrat', sans-serif;
-}
-
-/* --- 2. BARRA LATERAL (CONTRASTE EN CAJAS) --- */
-[data-testid="stSidebar"],
-[data-testid="stSidebar"] > div:first-child {
-    background-color: #FFF9F2 !important;
-    border-right: 2px solid #F29F05 !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stExpander"] {
-    background-color: #FFFFFF !important;
-    border: 1.5px solid #F29F05 !important;
-    border-radius: 10px !important;
-    margin-bottom: 14px !important;
-    box-shadow: 0 4px 12px rgba(242, 159, 5, 0.15) !important;
-    overflow: hidden !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stExpander"] summary {
-    background-color: #FFF2E0 !important;
-    padding: 10px 14px !important;
-    border-bottom: 1px solid #F29F05 !important;
-    transition: background-color 0.2s ease !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {
-    background-color: #FFE4BE !important;
-}
-
-[data-testid="stSidebar"] [data-testid="stExpander"] summary span,
-[data-testid="stSidebar"] [data-testid="stExpander"] summary p {
-    color: #1A1A1A !important;
-    font-weight: 600 !important;
-    font-size: 14px !important;
-}
-
-[data-testid="stSidebar"] .stSelectbox > div > div,
-[data-testid="stSidebar"] .stTextInput > div > div {
-    background-color: #FAF9F6 !important;
-    border: 1px solid #DCD6CD !important;
-    border-radius: 6px !important;
-    color: #1A1A1A !important;
-}
-
-/* --- 3. BOTÓN PRINCIPAL (#F29F05) --- */
-div.stButton > button[kind="primary"] {
-    background-color: #F29F05 !important;
-    border-color: #D98200 !important;
-    color: #ffffff !important;
-    font-weight: 600 !important;
-    border-radius: 8px !important;
-    box-shadow: 0 4px 12px rgba(242, 159, 5, 0.3) !important;
 }
 
 /* --- 4. CONFIGURACIÓN DE IMPRESIÓN WEASYPRINT --- */
@@ -96,39 +37,67 @@ div.stButton > button[kind="primary"] {
         position: relative;
     }
     
+    /* Visor de la vista previa (solo pantalla; no sale en el PDF) */
+    body.visor {
+        margin: 0;
+        padding: 16px 16px 24px;
+        background: #F1ECE4;
+    }
     .nav-js-bar {
         width: 100%;
         max-width: 650px;
-        background: #FFFFFF !important;
-        padding: 10px 15px;
-        border-radius: 8px;
-        margin-bottom: 12px;
+        margin: 0 auto 16px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-        border: 1px solid #F29F05;
-        color: #1A1A1A !important;
-    }
-    .btn-nav {
-        background: #F29F05 !important;
-        color: #ffffff !important;
-        border: none;
-        padding: 6px 14px;
-        border-radius: 6px;
-        font-weight: 600;
-        cursor: pointer;
+        gap: 12px;
+        font-family: 'Montserrat', sans-serif;
         font-size: 13px;
     }
+    .nav-js-bar .contador {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+    }
+    .btn-nav {
+        min-height: 36px;
+        padding: 6px 14px;
+        border: 1px solid #CFC4B6;
+        border-radius: 10px;
+        background: #FFFFFF;
+        color: #1F1A17 !important;
+        font: 600 13px 'Montserrat', sans-serif;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .btn-nav:hover:not(:disabled) {
+        background: #FFF3DF;
+        border-color: #F29F05;
+    }
+    .btn-nav:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+    .btn-nav:focus-visible,
+    .input-jump:focus-visible {
+        outline: 2px solid #B86A00;
+        outline-offset: 2px;
+    }
     .input-jump {
-        width: 55px;
+        width: 3.5em;
+        min-height: 32px;
         text-align: center;
-        padding: 4px;
-        border: 1px solid #CCCCCC;
-        border-radius: 4px;
-        font-weight: 600;
+        border: 1px solid #8C8278;
+        border-radius: 8px;
+        font: 600 13px 'Montserrat', sans-serif;
+        font-variant-numeric: tabular-nums;
         background-color: #FFFFFF !important;
-        color: #1A1A1A !important;
+        color: #1F1A17 !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .btn-nav { transition: none; }
     }
 }
 

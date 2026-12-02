@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import html
 import io
 import os
@@ -16,29 +17,30 @@ try:
 except Exception:
     WEASYPRINT_OK = False
 
-# --- CONFIGURACIÓN DE PÁGINA ---
-st.set_page_config(page_title="Generador de Catálogos - ZAMBAS", layout="wide")
-
-# --- CARGAR ARCHIVO DE ESTILOS CSS EXTERNO DE FORMA SEGURA ---
-def cargar_css():
-    ruta_css = os.path.join(os.path.dirname(__file__), "style.css")
-    if os.path.exists(ruta_css):
-        with open(ruta_css, "r", encoding="utf-8") as f:
-            st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
-
-cargar_css()
-
-# --- CARGAR LOGO DE FORMA RELATIVA ---
 dir_base = os.path.dirname(__file__)
+_icono = os.path.join(dir_base, "logo.png")
+st.set_page_config(page_title="Catálogo Zambas", page_icon=_icono if os.path.exists(_icono) else None, layout="wide")
+
+
+def leer_texto(nombre):
+    ruta = os.path.join(dir_base, nombre)
+    if not os.path.exists(ruta):
+        return ""
+    with open(ruta, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+# ui.css: estilos de la app en pantalla. style.css: estilos del catálogo (vista previa y PDF).
+st.markdown(f"<style>{leer_texto('ui.css')}</style>", unsafe_allow_html=True)
+
+# --- LOGO ---
 posibles_logos = [
     os.path.join(dir_base, "logo.png"),
     os.path.join(dir_base, "assets", "logo.png"),
     os.path.join(dir_base, "logo.jpg")
 ]
-
 LOGO_B64 = ""
 PATH_LOGO_VALIDO = None
-
 for p in posibles_logos:
     if os.path.exists(p):
         PATH_LOGO_VALIDO = p
@@ -46,68 +48,83 @@ for p in posibles_logos:
             LOGO_B64 = f"data:image/png;base64,{base64.b64encode(f.read()).decode('utf-8')}"
         break
 
-# Encabezado de la App
-col_h1, col_h2 = st.columns([1, 6])
-with col_h1:
+# --- ENCABEZADO ---
+col_logo, col_titulo = st.columns([1, 14], vertical_alignment="center")
+with col_logo:
     if PATH_LOGO_VALIDO:
-        st.image(PATH_LOGO_VALIDO, width=105)
-with col_h2:
-    st.title("Generador Automático de Catálogos PDF")
-    st.caption("Zambas Cotillon")
-
-if not WEASYPRINT_OK:
-    st.info("Aviso Windows: Podés diseñar y ver la Vista Previa en pantalla a la perfección. Para descargar el PDF en tu PC local, instalá GTK3 para Windows.")
-
-# --- 1. BARRA LATERAL CON CONTROLES (IZQUIERDA) ---
-st.sidebar.title("Personalización")
-
-with st.sidebar.expander("1. Plantilla y Preset", expanded=True):
-    template_elegido = st.selectbox(
-        "Estilo de partida:",
-        ["Zambas Oficial", "Grilla Comercial (Pastel)", "Editorial Magazine (Verde / Serif)", "Minimalista Lujo (Moderno)"]
+        st.image(PATH_LOGO_VALIDO, width=64)
+with col_titulo:
+    st.markdown(
+        '<h1 class="z-header-titulo">Catálogo Zambas</h1>'
+        '<p class="z-header-bajada">Armá el catálogo en PDF con el stock, los precios y las fotos de tus productos.</p>',
+        unsafe_allow_html=True,
     )
 
-with st.sidebar.expander("2. Página de Portada", expanded=False):
-    incluir_portada = st.checkbox("Incluir página de Portada", value=True)
-    subtitulo_portada = "Catálogo Oficial de Productos"
-    archivo_portada = None
-    modo_img_portada = "Centrada Destacada"
+# --- OPCIONES (los textos se usan también en la lógica de armado) ---
+PORTADA_CENTRADA = "Centrada"
+PORTADA_FONDO = "Fondo completo"
+PORTADA_SIN_IMAGEN = "Sin imagen"
+FONDO_PASTEL = "Pasteles variados"
+FONDO_UNICO = "Un solo color"
+FONDO_BLANCO = "Sin fondo"
+FOTO_CONTAIN = "Entera, sin recortar"
+FOTO_COVER = "Llenar el recuadro (recorta)"
 
-    if incluir_portada:
-        subtitulo_portada = st.text_input("Subtítulo / Bajada", value="Catálogo Oficial de Productos")
-        archivo_portada = st.file_uploader("Imagen / Logo de Portada (Opcional)", type=['png', 'jpg', 'jpeg'])
-        modo_img_portada = st.selectbox("Ajuste de Imagen de Portada:", ["Centrada Destacada", "Fondo Completo (Full Bleed)", "Sin Imagen"])
+# --- BARRA LATERAL: DISEÑO DEL CATÁLOGO ---
+with st.sidebar:
+    st.header("Diseño del catálogo")
+    st.caption("Los cambios se ven al instante en la vista previa.")
 
-with st.sidebar.expander("3. Colores del Catálogo", expanded=False):
-    color_fondo_hoja = st.color_picker("Fondo de la Hoja (A4)", value="#FFFFFF")
-    color_texto_principal = st.color_picker("Títulos y Textos", value="#1A1A1A")
-    color_precio_bg = st.color_picker("Color Principal / Botón Precio", value="#F29F05")
-    color_precio_txt = st.color_picker("Texto del Precio", value="#FFFFFF")
+    with st.expander("Portada", expanded=True):
+        incluir_portada = st.checkbox("Incluir portada", value=True)
+        subtitulo_portada = "Catálogo Oficial de Productos"
+        archivo_portada = None
+        modo_img_portada = PORTADA_CENTRADA
+        if incluir_portada:
+            subtitulo_portada = st.text_input("Bajada", value="Catálogo Oficial de Productos")
+            archivo_portada = st.file_uploader(
+                "Imagen de portada (opcional)", type=['png', 'jpg', 'jpeg'],
+                help="Si no subís una, se usa el logo de Zambas.",
+            )
+            modo_img_portada = st.radio(
+                "Imagen", [PORTADA_CENTRADA, PORTADA_FONDO, PORTADA_SIN_IMAGEN], horizontal=True,
+            )
 
-    modo_fondo_tarjetas = st.selectbox(
-        "Fondo de Cajas de Foto",
-        ["Pastel Variado (como la muestra)", "Color Único Personalizado", "Blanco / Transparente"]
-    )
-    color_tarjeta_custom = st.color_picker("Color de Cajas de Foto", value="#FFF9F2") if modo_fondo_tarjetas == "Color Único Personalizado" else "#FFF9F2"
+    with st.expander("Colores"):
+        color_fondo_hoja = st.color_picker("Fondo de la hoja", value="#FFFFFF")
+        color_texto_principal = st.color_picker("Títulos y textos", value="#1A1A1A")
+        color_precio_bg = st.color_picker("Color principal y precio", value="#F29F05")
+        color_precio_txt = st.color_picker("Texto del precio", value="#FFFFFF")
+        modo_fondo_tarjetas = st.selectbox("Fondo de las fotos", [FONDO_PASTEL, FONDO_UNICO, FONDO_BLANCO])
+        color_tarjeta_custom = (
+            st.color_picker("Color del fondo de las fotos", value="#FFF9F2")
+            if modo_fondo_tarjetas == FONDO_UNICO else "#FFF9F2"
+        )
 
-with st.sidebar.expander("4. Grilla, Orientación y Fotos", expanded=False):
-    orientacion = st.radio("Orientación de Hoja:", ["Vertical (Portrait)", "Horizontal (Landscape)"])
-    page_orientation_css = "portrait" if "Vertical" in orientacion else "landscape"
+    with st.expander("Grilla y fotos"):
+        num_cols = st.slider("Productos por fila", 1, 4, 3)
+        num_rows = st.slider("Filas por hoja", 1, 4, 2)
+        prods_por_pagina = num_cols * num_rows
+        fit_imagen = st.radio("Foto del producto", [FOTO_CONTAIN, FOTO_COVER])
+        object_fit_css = "contain" if fit_imagen == FOTO_CONTAIN else "cover"
+        usar_circulo_foto = st.checkbox("Foto dentro de un círculo blanco", value=True)
+        mostrar_logo_header = st.checkbox("Logo en el encabezado de cada hoja", value=True)
+        st.radio(
+            "Orientación", ["Vertical", "Horizontal"], horizontal=True, disabled=True,
+            help="Próximamente. Por ahora el catálogo sale en vertical.",
+        )
 
-    num_cols = st.slider("Productos por fila (Columnas)", 1, 4, 3)
-    num_rows = st.slider("Filas por página", 1, 4, 2)
-    prods_por_pagina = num_cols * num_rows
+    with st.expander("Textos y datos"):
+        titulo_pdf = st.text_input("Marca en portada y encabezados", value="ZAMBAS")
+        mostrar_sku = st.checkbox("Mostrar código", value=True)
+        mostrar_stock = st.checkbox("Mostrar estado de stock", value=True)
+        mostrar_precio = st.checkbox("Mostrar precio", value=True)
 
-    usar_circulo_foto = st.checkbox("Círculo contenedor blanco en la foto", value=True)
-    mostrar_logo_header = st.checkbox("Mostrar Logo en encabezados de hoja", value=True)
-    fit_imagen = st.selectbox("Ajuste de Fotos de Producto", ["Ajustar sin cortar (Contain)", "Rellenar recuadro (Cover)"])
-    object_fit_css = "contain" if "Contain" in fit_imagen else "cover"
-
-with st.sidebar.expander("5. Visibilidad de Elementos", expanded=False):
-    titulo_pdf = st.text_input("Título / Marca principal", value="ZAMBAS")
-    mostrar_sku = st.checkbox("Mostrar SKU / Código", value=True)
-    mostrar_stock = st.checkbox("Mostrar estado de Stock", value=True)
-    mostrar_precio = st.checkbox("Mostrar Precio", value=True)
+    with st.expander("Plantilla"):
+        st.selectbox(
+            "Estilo", ["Zambas Oficial", "Grilla Comercial", "Editorial", "Minimalista"], disabled=True,
+            help="Próximamente. Por ahora se usa el estilo Zambas Oficial.",
+        )
 
 PASTEL_COLORS = ["#FDEEF0", "#EEF2FD", "#EDF7ED", "#FFF5EA", "#F5EEFA", "#EBF7F8"]
 
@@ -115,6 +132,11 @@ PASTEL_COLORS = ["#FDEEF0", "#EEF2FD", "#EDF7ED", "#FFF5EA", "#F5EEFA", "#EBF7F8
 def esc(valor):
     """Escapa cualquier texto del usuario o del Excel antes de meterlo en el HTML."""
     return html.escape(str(valor))
+
+
+def paso(numero, titulo):
+    st.markdown(f'<span class="z-paso">Paso {numero}</span>', unsafe_allow_html=True)
+    st.subheader(titulo, anchor=False)
 
 
 @st.cache_data(max_entries=4)
@@ -139,38 +161,66 @@ def cargar_imagenes(archivo_zip):
             except (ValueError, zipfile.BadZipFile) as e:
                 st.session_state.zip_error = str(e)
     if st.session_state.zip_error:
-        st.error(f"No se pudo usar el ZIP de imágenes: {st.session_state.zip_error}")
+        st.error(f"No se pudo usar el ZIP de fotos: {st.session_state.zip_error} Probá con otro ZIP o seguí sin fotos.")
     return st.session_state.imagenes
+
 
 src_portada = LOGO_B64
 if archivo_portada is not None:
     b64 = base64.b64encode(archivo_portada.getvalue()).decode()
-    mime = archivo_portada.type
-    src_portada = f"data:{mime};base64,{b64}"
+    src_portada = f"data:{archivo_portada.type};base64,{b64}"
 
-# --- LAYOUT PRINCIPAL (2 COLUMNAS) ---
-col_left, col_right = st.columns([1, 1.3], gap="large")
+# --- LAYOUT PRINCIPAL: PASOS A LA IZQUIERDA, VISTA PREVIA A LA DERECHA ---
+col_left, col_right = st.columns([5, 7], gap="large")
 
 with col_left:
-    st.subheader("1. Carga de Archivos")
-    archivo_stock = st.file_uploader("Excel de Stock (.xlsx)", type=['xlsx'])
-    archivo_precio = st.file_uploader("Excel de Precios (.xls / .xlsx)", type=['xls', 'xlsx'])
-    archivo_zip = st.file_uploader("ZIP de Imágenes", type=['zip'])
+    with st.container(border=True):
+        paso(1, "Cargá los archivos")
+        archivo_stock = st.file_uploader(
+            "Excel de stock", type=['xlsx'],
+            help="El reporte de stock del sistema: encabezados en la fila 3, con Código Producto, Rubro y Stock Disponible.",
+        )
+        archivo_precio = st.file_uploader(
+            "Excel de precios", type=['xls', 'xlsx'],
+            help="La lista de precios del sistema: encabezados en la fila 7, con Código, Producto y Precio De Venta Con IVA($).",
+        )
+        archivo_zip = st.file_uploader(
+            "Fotos en ZIP (opcional)", type=['zip'],
+            help="Cada foto se llama como el código del producto, por ejemplo G001.png.",
+        )
 
-if archivo_stock and archivo_precio:
-    imagenes = cargar_imagenes(archivo_zip)
-    df_catalogo = cargar_catalogo(archivo_stock.getvalue(), archivo_precio.getvalue())
+listo = bool(archivo_stock and archivo_precio)
 
-    todos_rubros = list(df_catalogo['Rubro'].unique())
-
+if not listo:
     with col_left:
-        st.subheader("2. Selección de Categorías")
+        for numero, titulo in ((2, "Elegí los rubros"), (3, "Descargá el PDF")):
+            with st.container(border=True):
+                paso(numero, titulo)
+                st.caption("Se habilita cuando cargues los dos Excel.")
+    with col_right:
+        faltan = [n for n, a in (("el Excel de stock", archivo_stock), ("el Excel de precios", archivo_precio)) if not a]
+        items = "".join(f"<li>Subí {n}.</li>" for n in faltan)
+        st.markdown(
+            '<div class="z-vacio">'
+            '<h3>La vista previa aparece acá</h3>'
+            '<p>Con los dos Excel cargados vas a ver cada hoja del catálogo tal como sale en el PDF.</p>'
+            f'<ol>{items}</ol>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+    st.stop()
 
-        # --- CALLBACKS DE SELECCIÓN SIN ERRORES ---
+imagenes = cargar_imagenes(archivo_zip)
+df_catalogo = cargar_catalogo(archivo_stock.getvalue(), archivo_precio.getvalue())
+todos_rubros = list(df_catalogo['Rubro'].unique())
+
+with col_left:
+    with st.container(border=True):
+        paso(2, "Elegí los rubros")
+
         for r in todos_rubros:
             if f"chk_{r}" not in st.session_state:
                 st.session_state[f"chk_{r}"] = True
-
         if 'master_toggle' not in st.session_state:
             st.session_state.master_toggle = True
 
@@ -182,180 +232,195 @@ if archivo_stock and archivo_precio:
         def on_individual_toggle():
             st.session_state.master_toggle = all(st.session_state.get(f"chk_{r}", False) for r in todos_rubros)
 
-        st.checkbox("SELECCIONAR TODOS LOS RUBROS", key="master_toggle", on_change=on_master_toggle)
-        st.markdown("---")
+        st.toggle("Todos los rubros", key="master_toggle", on_change=on_master_toggle)
 
-        col_c1, col_c2, col_c3 = st.columns(3)
-        cols = [col_c1, col_c2, col_c3]
-
+        cols = st.columns(2)
         rubros_elegidos = []
         for idx, rubro in enumerate(todos_rubros):
-            with cols[idx % 3]:
+            with cols[idx % 2]:
                 if st.checkbox(rubro, key=f"chk_{rubro}", on_change=on_individual_toggle):
                     rubros_elegidos.append(rubro)
 
-        st.info(f"Se incluirán **{len(rubros_elegidos)}** rubros ({len(df_catalogo[df_catalogo['Rubro'].isin(rubros_elegidos)])} productos).")
+# --- ARMADO DEL CATÁLOGO (HTML de cada hoja) ---
+css_content = leer_texto("style.css")
 
-    # Cargar contenido de style.css
-    css_content = ""
-    ruta_css_file = os.path.join(dir_base, "style.css")
-    if os.path.exists(ruta_css_file):
-        with open(ruta_css_file, "r", encoding="utf-8") as f:
-            css_content = f.read()
+box_h = "165px" if num_rows <= 2 else "115px"
+circle_s = "110px" if num_rows <= 2 else "80px"
 
-    box_h = "165px" if num_rows <= 2 else "115px"
-    circle_s = "110px" if num_rows <= 2 else "80px"
+dynamic_css = f"""
+{css_content}
+.grilla {{ grid-template-columns: repeat({num_cols}, 1fr) !important; }}
+.box-imagen {{ height: {box_h} !important; }}
+.circulo-imagen {{ width: {circle_s} !important; height: {circle_s} !important; }}
+.imagen-producto {{ object-fit: {object_fit_css} !important; }}
+.precio-pill {{ background: {color_precio_bg} !important; color: {color_precio_txt} !important; }}
+.header-cat {{ border-bottom-color: {color_precio_bg} !important; }}
+.pagina {{ background-color: {color_fondo_hoja} !important; color: {color_texto_principal} !important; }}
+"""
 
-    dynamic_css = f"""
-    {css_content}
-    .grilla {{ grid-template-columns: repeat({num_cols}, 1fr) !important; }}
-    .box-imagen {{ height: {box_h} !important; }}
-    .circulo-imagen {{ width: {circle_s} !important; height: {circle_s} !important; }}
-    .imagen-producto {{ object-fit: {object_fit_css} !important; }}
-    .precio-pill {{ background: {color_precio_bg} !important; color: {color_precio_txt} !important; }}
-    .header-cat {{ border-bottom-color: {color_precio_bg} !important; }}
-    .pagina {{ background-color: {color_fondo_hoja} !important; color: {color_texto_principal} !important; }}
-    """
+titulo_html = esc(titulo_pdf)
+subtitulo_html = esc(subtitulo_portada)
 
-    titulo_html = esc(titulo_pdf)
-    subtitulo_html = esc(subtitulo_portada)
-
-    paginas_html = []
-    if incluir_portada:
-        if modo_img_portada == "Fondo Completo (Full Bleed)" and src_portada:
-            paginas_html.append(f"""
-            <div class="pagina portada portada-fullbleed" style="background-image: url('{src_portada}');">
-                <div class="portada-overlay">
-                    <div class="titulo-portada">{titulo_html}</div>
-                    <div class="subtitulo-portada">{subtitulo_html}</div>
-                </div>
-            </div>""")
-        else:
-            img_html = f'<img class="img-portada" src="{src_portada}">' if (src_portada and modo_img_portada == "Centrada Destacada") else ''
-            paginas_html.append(f"""
-            <div class="pagina portada">
+paginas_html = []
+if incluir_portada:
+    if modo_img_portada == PORTADA_FONDO and src_portada:
+        paginas_html.append(f"""
+        <div class="pagina portada portada-fullbleed" style="background-image: url('{src_portada}');">
+            <div class="portada-overlay">
                 <div class="titulo-portada">{titulo_html}</div>
                 <div class="subtitulo-portada">{subtitulo_html}</div>
-                {img_html}
-            </div>""")
+            </div>
+        </div>""")
+    else:
+        img_html = f'<img class="img-portada" src="{src_portada}" alt="">' if (src_portada and modo_img_portada == PORTADA_CENTRADA) else ''
+        paginas_html.append(f"""
+        <div class="pagina portada">
+            <div class="titulo-portada">{titulo_html}</div>
+            <div class="subtitulo-portada">{subtitulo_html}</div>
+            {img_html}
+        </div>""")
 
-    df_exportar = df_catalogo[df_catalogo['Rubro'].isin(rubros_elegidos)]
-    header_logo_tag = f'<img class="header-logo-img" src="{LOGO_B64}">' if (LOGO_B64 and mostrar_logo_header) else ''
+df_exportar = df_catalogo[df_catalogo['Rubro'].isin(rubros_elegidos)]
+header_logo_tag = f'<img class="header-logo-img" src="{LOGO_B64}" alt="">' if (LOGO_B64 and mostrar_logo_header) else ''
 
-    for rubro, df_rubro in df_exportar.groupby('Rubro'):
-        productos = list(df_rubro.iterrows())
-        for page_idx in range(0, len(productos), prods_por_pagina):
-            chunk_productos = productos[page_idx:page_idx + prods_por_pagina]
+for rubro, df_rubro in df_exportar.groupby('Rubro'):
+    productos = list(df_rubro.iterrows())
+    for page_idx in range(0, len(productos), prods_por_pagina):
+        chunk_productos = productos[page_idx:page_idx + prods_por_pagina]
 
-            h_code = '<div class="pagina">'
-            header_title = " — ".join(esc(t) for t in (titulo_pdf, rubro) if t)
-            h_code += f'<div class="header-cat"><h1>{header_title}</h1>{header_logo_tag}</div>'
-            h_code += '<div class="grilla">'
+        h_code = '<div class="pagina">'
+        header_title = " — ".join(esc(t) for t in (titulo_pdf, rubro) if t)
+        h_code += f'<div class="header-cat"><h1>{header_title}</h1>{header_logo_tag}</div>'
+        h_code += '<div class="grilla">'
 
-            for prod_idx, (_, row) in enumerate(chunk_productos):
-                sku_str = str(row['SKU']).strip()
-                src_imagen = imagen_de_producto(sku_str, imagenes)
-                precio_fmt = format_precio(row['Precio'])
+        for prod_idx, (_, row) in enumerate(chunk_productos):
+            sku_str = str(row['SKU']).strip()
+            src_imagen = imagen_de_producto(sku_str, imagenes)
+            precio_fmt = format_precio(row['Precio'])
 
-                if modo_fondo_tarjetas == "Pastel Variado (como la muestra)":
-                    bg_color = PASTEL_COLORS[(page_idx + prod_idx) % len(PASTEL_COLORS)]
-                elif modo_fondo_tarjetas == "Color Único Personalizado":
-                    bg_color = color_tarjeta_custom
-                else:
-                    bg_color = "transparent"
+            if modo_fondo_tarjetas == FONDO_PASTEL:
+                bg_color = PASTEL_COLORS[(page_idx + prod_idx) % len(PASTEL_COLORS)]
+            elif modo_fondo_tarjetas == FONDO_UNICO:
+                bg_color = color_tarjeta_custom
+            else:
+                bg_color = "transparent"
 
-                txt_stock = "Stock Disponible" if row['Stock'] > 10 else "Últimas unidades"
-                clase_stock = "stock-verde" if row['Stock'] > 10 else "stock-naranja"
+            txt_stock = "Stock Disponible" if row['Stock'] > 10 else "Últimas unidades"
+            clase_stock = "stock-verde" if row['Stock'] > 10 else "stock-naranja"
 
-                h_code += '<div class="tarjeta">'
-                h_code += f'<div class="box-imagen" style="background-color: {bg_color};">'
+            h_code += '<div class="tarjeta">'
+            h_code += f'<div class="box-imagen" style="background-color: {bg_color};">'
+            img_tag = f'<img class="imagen-producto" src="{src_imagen}" alt="{esc(row["Nombre"])}">'
+            h_code += f'<div class="circulo-imagen">{img_tag}</div>' if usar_circulo_foto else img_tag
+            h_code += '</div>'
+            h_code += f'<div class="titulo">{esc(row["Nombre"])}</div>'
 
-                if usar_circulo_foto:
-                    h_code += f'<div class="circulo-imagen"><img class="imagen-producto" src="{src_imagen}"></div>'
-                else:
-                    h_code += f'<img class="imagen-producto" src="{src_imagen}">'
+            if mostrar_sku:
+                h_code += f'<div class="sku">COD: {esc(sku_str)}</div>'
+            if mostrar_stock:
+                h_code += f'<div class="{clase_stock}">{txt_stock}</div>'
+            if mostrar_precio:
+                h_code += f'<div class="precio-pill">{precio_fmt}</div>'
 
-                h_code += '</div>'
-                h_code += f'<div class="titulo">{esc(row["Nombre"])}</div>'
+            h_code += '</div>'
 
-                if mostrar_sku:
-                    h_code += f'<div class="sku">COD: {esc(sku_str)}</div>'
-                if mostrar_stock:
-                    h_code += f'<div class="{clase_stock}">{txt_stock}</div>'
-                if mostrar_precio:
-                    h_code += f'<div class="precio-pill">{precio_fmt}</div>'
+        h_code += '</div></div>'
+        paginas_html.append(h_code)
 
-                h_code += '</div>'
+total_hojas = len(paginas_html)
+html_full = f'<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><style>{dynamic_css}</style></head><body>{"".join(paginas_html)}</body></html>'
+firma_pdf = hashlib.sha256(html_full.encode("utf-8")).hexdigest()
 
-            h_code += '</div></div>'
-            paginas_html.append(h_code)
+with col_left:
+    with st.container(border=True):
+        paso(3, "Descargá el PDF")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Rubros", len(rubros_elegidos))
+        c2.metric("Productos", len(df_exportar))
+        c3.metric("Hojas", total_hojas)
 
-    # --- COLUMNA DERECHA: VISTA PREVIA INSTANTÁNEA JS ---
-    with col_right:
-        st.subheader("Vista Previa en Vivo")
-
-        total_hojas = len(paginas_html)
-        if total_hojas == 0:
-            st.warning("No hay productos seleccionados para mostrar.")
+        if not WEASYPRINT_OK:
+            st.info("En esta computadora no se puede generar el PDF: falta GTK3, que usa WeasyPrint. La vista previa funciona igual.")
+        elif not rubros_elegidos:
+            st.caption("Elegí al menos un rubro para generar el PDF.")
         else:
-            pages_rendered = ""
-            for idx, p_code in enumerate(paginas_html):
-                display_style = "block" if idx == 0 else "none"
-                pages_rendered += f'<div class="page-item" id="page-{idx}" style="display:{display_style};">{p_code}</div>'
+            # Un solo botón a la vez: "Generar" se reemplaza por "Descargar" cuando el PDF coincide con lo que se ve.
+            pdf_listo = st.session_state.get("pdf_firma") == firma_pdf
+            hueco_generar = st.empty()
+            if not pdf_listo and hueco_generar.button("Generar PDF", type="primary", use_container_width=True):
+                hueco_generar.empty()
+                with st.spinner("Generando el PDF…"):
+                    buffer = io.BytesIO()
+                    HTML(string=html_full).write_pdf(buffer)
+                st.session_state.pdf_bytes = buffer.getvalue()
+                st.session_state.pdf_firma = firma_pdf
+                pdf_listo = True
+            if pdf_listo:
+                st.download_button(
+                    "Descargar Catalogo_ZAMBAS.pdf", data=st.session_state.pdf_bytes,
+                    file_name="Catalogo_ZAMBAS.pdf", mime="application/pdf",
+                    type="primary", use_container_width=True,
+                )
+                st.caption("Si cambiás algo del diseño o de los rubros, vas a tener que generarlo de nuevo.")
 
-            js_viewer_html = f"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <meta charset="utf-8">
-                <style>{dynamic_css}</style>
-            </head>
-            <body>
-                <div class="nav-js-bar">
-                    <button class="btn-nav" onclick="prevPage()">‹ Anterior</button>
-                    <div>
-                        <span id="page-lbl" style="font-weight:700;">Hoja 1</span> de {total_hojas} &nbsp;
-                        (Ir a: <input type="number" id="page-num-inp" class="input-jump" value="1" min="1" max="{total_hojas}" onchange="jumpTo(this.value)">)
-                    </div>
-                    <button class="btn-nav" onclick="nextPage()">Siguiente ›</button>
+# --- VISTA PREVIA ---
+with col_right:
+    st.subheader("Vista previa", anchor=False)
+    if total_hojas == 0:
+        st.markdown(
+            '<div class="z-vacio"><h3>No hay hojas para mostrar</h3>'
+            '<p>Elegí al menos un rubro o activá la portada.</p></div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        pages_rendered = "".join(
+            f'<div class="page-item" id="page-{idx}"{"" if idx == 0 else " hidden"}>{p_code}</div>'
+            for idx, p_code in enumerate(paginas_html)
+        )
+        un_sola = total_hojas == 1
+        js_viewer_html = f"""
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+            <meta charset="utf-8">
+            <style>{dynamic_css}</style>
+        </head>
+        <body class="visor">
+            <nav class="nav-js-bar" aria-label="Hojas del catálogo">
+                <button type="button" class="btn-nav" id="btn-prev" onclick="irA(actual - 1)" disabled>‹ Anterior</button>
+                <div class="contador">
+                    <label for="page-num-inp">Hoja</label>
+                    <input type="number" id="page-num-inp" class="input-jump" value="1" min="1" max="{total_hojas}"
+                           inputmode="numeric" autocomplete="off" onchange="irA(parseInt(this.value, 10) - 1)">
+                    <span>de {total_hojas}</span>
                 </div>
-
-                <div id="pages-container">
-                    {pages_rendered}
-                </div>
-
-                <script>
-                    var idxActual = 0;
-                    var total = {total_hojas};
-
-                    function updatePage(idx) {{
-                        if (idx < 0) idx = 0;
-                        if (idx >= total) idx = total - 1;
-
-                        for (var i = 0; i < total; i++) {{
-                            var el = document.getElementById('page-' + i);
-                            if (el) el.style.display = (i === idx) ? 'block' : 'none';
-                        }}
-                        idxActual = idx;
-                        document.getElementById('page-lbl').innerText = 'Hoja ' + (idxActual + 1);
-                        document.getElementById('page-num-inp').value = idxActual + 1;
+                <button type="button" class="btn-nav" id="btn-next" onclick="irA(actual + 1)"{" disabled" if un_sola else ""}>Siguiente ›</button>
+            </nav>
+            <p id="estado" aria-live="polite" style="position:absolute;left:-9999px;">Hoja 1 de {total_hojas}</p>
+            <div id="pages-container">{pages_rendered}</div>
+            <script>
+                var actual = 0;
+                var total = {total_hojas};
+                function irA(idx) {{
+                    if (isNaN(idx)) idx = actual;
+                    idx = Math.max(0, Math.min(total - 1, idx));
+                    for (var i = 0; i < total; i++) {{
+                        document.getElementById('page-' + i).hidden = (i !== idx);
                     }}
-
-                    function prevPage() {{ updatePage(idxActual - 1); }}
-                    function nextPage() {{ updatePage(idxActual + 1); }}
-                    function jumpTo(val) {{ updatePage(parseInt(val) - 1); }}
-                </script>
-            </body>
-            </html>
-            """
-
-            components.html(js_viewer_html, height=880, scrolling=True)
-
-    with col_left:
-        if WEASYPRINT_OK:
-            if st.button("Generar y Descargar PDF Completo", type="primary"):
-                html_full = f'<!DOCTYPE html><html><head><meta charset="utf-8"><style>{dynamic_css}</style></head><body>{"".join(paginas_html)}</body></html>'
-                pdf_buffer = io.BytesIO()
-                HTML(string=html_full).write_pdf(pdf_buffer)
-                pdf_buffer.seek(0)
-                st.download_button("Guardar Archivo PDF", data=pdf_buffer, file_name="Catalogo_ZAMBAS.pdf", mime="application/pdf")
+                    actual = idx;
+                    document.getElementById('page-num-inp').value = idx + 1;
+                    document.getElementById('btn-prev').disabled = (idx === 0);
+                    document.getElementById('btn-next').disabled = (idx === total - 1);
+                    document.getElementById('estado').textContent = 'Hoja ' + (idx + 1) + ' de ' + total;
+                }}
+                document.addEventListener('keydown', function (e) {{
+                    if (e.target.tagName === 'INPUT') return;
+                    if (e.key === 'ArrowLeft') irA(actual - 1);
+                    if (e.key === 'ArrowRight') irA(actual + 1);
+                }});
+            </script>
+        </body>
+        </html>
+        """
+        components.html(js_viewer_html, height=900, scrolling=True)
+        st.caption("Tip: con las flechas ← → del teclado pasás de hoja (hacé clic en la vista previa primero).")

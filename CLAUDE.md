@@ -7,11 +7,16 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 ## Estructura
 - `app.py`: UI (barra lateral de personalización), arma el HTML de cada hoja a mano, vista previa con visor JS y PDF con WeasyPrint.
 - `catalogo.py`: lógica pura de datos (leer/cruzar Excel, formato de precio, buscar foto por SKU). Todo lo testeable va acá.
-- `style.css`: estilos de la app **y** de las hojas del catálogo (el mismo archivo se inyecta en Streamlit y en el HTML del PDF).
+- `style.css`: estilos de las **hojas del catálogo** (vista previa y PDF) y del visor (`@media screen`, no sale en el PDF).
+- `ui.css` + `.streamlit/config.toml`: estilos de la **app en pantalla**. El tema (colores, fuentes Inter/Montserrat, radios)
+  va en config.toml; ui.css solo cubre lo que el tema no puede. El botón principal lleva texto oscuro: blanco sobre el naranja da 2,2:1.
 - `tests/`: pytest sobre `catalogo.py`.
 
 ## Comandos
 - Correr: `streamlit run app.py`
+- **Vista previa local (Windows):** `docker build -t zambas-dev -f Dockerfile.dev .` una vez; después la config `catalogo`
+  de `.claude/launch.json` (o `docker run --rm -p 8501:8501 -v "${PWD}:/app" zambas-dev`). Recarga sola al guardar;
+  cambios en config.toml requieren reiniciarla. `catalogo-muestras` además sirve Excel/ZIP de prueba en `/app/static`.
 - Tests: `pytest` · Lint: `ruff check .`
 - **En esta PC (Windows) pandas/numpy no cargan**: Smart App Control bloquea sus DLL. No desactivarlo.
   Verificar con Docker (igual que el CI):
