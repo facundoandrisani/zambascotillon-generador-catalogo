@@ -4,16 +4,20 @@ import zipfile
 
 import pandas as pd
 import pytest
+from PIL import Image
 
 from catalogo import (
     IMAGEN_SIN_FOTO,
     armar_catalogo,
+    buscar_foto,
     filas_maximas,
     format_precio,
+    fotos_del_catalogo,
     imagen_de_producto,
-    imagenes_de_zip,
+    indice_zip,
     leer_excels,
     medidas_hoja,
+    miniatura,
     normalizar_sku,
     oscurecer,
 )
@@ -201,32 +205,86 @@ def test_oscurecer_da_un_color_valido_y_mas_oscuro():
 
 # --- imágenes ---
 
-def test_imagenes_de_zip_indexa_solo_imagenes_por_sku():
-    indice = imagenes_de_zip(_zip({
-        'sub/Ab12.JPG': b'img',
-        '__MACOSX/._Ab12.JPG': b'basura',
+def _png(color=(255, 0, 0), lado=900):
+    buf = io.BytesIO()
+    Image.new('RGB', (lado, lado), color).save(buf, format='PNG')
+    return buf.getvalue()
+
+
+def test_indice_zip_ignora_basura_y_separa_codigos_de_nombres():
+    indice = indice_zip(_zip({
+        'imagenes/00133.webp': b'a',
+        'sub/G001.png': b'b',
+        '__MACOSX/._G001.png': b'basura',
         'notas.txt': b'texto',
-        'G001.png': b'png',
+        'pulsera-quimica-x50-0.webp': b'c',
+        'cinta-arco-de-globos-x5mts-1xijp-0.webp': b'd',
     }))
-
-    assert sorted(indice) == ['ab12', 'g001']
-    assert indice['ab12'] == 'data:image/jpeg;base64,' + base64.b64encode(b'img').decode()
-
-
-def test_imagen_de_producto_busca_sin_importar_mayusculas_ni_espacios():
-    indice = imagenes_de_zip(_zip({'Ab12.png': b'x'}))
-    assert imagen_de_producto(' AB12 ', indice).startswith('data:image/png;base64,')
-    assert imagen_de_producto('nada', indice) == IMAGEN_SIN_FOTO
-    assert imagen_de_producto('nada', {}) == IMAGEN_SIN_FOTO
+    assert indice['codigos']['133'] == 'imagenes/00133.webp'
+    assert indice['codigos']['g001'] == 'sub/G001.png'
+    assert indice['nombres']['pulsera-quimica-x50'] == 'pulsera-quimica-x50-0.webp'
+    assert indice['nombres']['cinta-arco-de-globos-x5mts'] == 'cinta-arco-de-globos-x5mts-1xijp-0.webp'
+    assert not any('notas' in f or '__MACOSX' in f for f in indice['codigos'].values())
 
 
-def test_imagenes_de_zip_rechaza_zip_demasiado_grande():
+@pytest.mark.parametrize('sku,nombre,esperado', [
+    ('00133', 'X', '00133.webp'),              # código exacto
+    ('00113', 'X', '113.webp'),                # regresión: la foto no tenía los ceros adelante
+    ('113', 'X', '113.webp'),
+    ('G001', 'X', 'g001.png'),                 # sin distinguir mayúsculas
+    ('999', 'PULSERA QUIMICA X50', 'pulsera-quimica-x50-0.webp'),                        # por nombre
+    ('998', 'GLOBO 18" PRIMER AÑITO ROSA', 'globo-18-primer-anito-rosa-0.webp'),         # acentos y comillas
+    ('997', 'PAÑUELO PATRIO BLANCO', 'panuelo-patrio-blanco-47x47-cm-0.webp'),           # prefijo único
+    ('996', 'GLOBO METALIZADO', None),         # nombre corto: no adivina entre varias fotos
+    ('995', 'PRODUCTO SIN FOTO', None),
+])
+def test_buscar_foto_por_codigo_sin_ceros_y_por_nombre(sku, nombre, esperado):
+    indice = indice_zip(_zip({n: b'x' for n in [
+        '00133.webp', '113.webp', 'g001.png', 'pulsera-quimica-x50-0.webp',
+        'globo-18-primer-anito-rosa-0.webp', 'panuelo-patrio-blanco-47x47-cm-0.webp',
+        'globo-metalizado-rojo-0.webp', 'globo-metalizado-azul-0.webp',
+    ]}))
+    assert buscar_foto(sku, nombre, indice) == esperado
+
+
+def test_fotos_del_catalogo_achica_y_reporta_los_que_no_tienen_foto():
+    archivo = _zip({'00133.png': _png(), '00133-bis.png': b'no es imagen'})
+    df = pd.DataFrame({'SKU': ['00133', '777'], 'Nombre': ['Globo', 'Vela']})
+
+    fotos, sin_foto = fotos_del_catalogo(archivo, df, indice_zip(archivo))
+
+    assert sin_foto == ['777']
+    assert fotos['00133'].startswith('data:image/jpeg;base64,')  # JPEG: entra al PDF sin recomprimir
+    miniatura_png = Image.open(io.BytesIO(base64.b64decode(fotos['00133'].split(',', 1)[1])))
+    assert max(miniatura_png.size) <= 480
+
+
+def test_miniatura_transparente_queda_sobre_blanco():
+    buf = io.BytesIO()
+    Image.new('RGBA', (50, 50), (0, 0, 0, 0)).save(buf, format='PNG')
+    uri = miniatura(buf.getvalue())
+    img = Image.open(io.BytesIO(base64.b64decode(uri.split(',', 1)[1])))
+    assert img.mode == 'RGB'
+    assert img.getpixel((25, 25)) >= (250, 250, 250)
+
+
+def test_miniatura_de_algo_que_no_es_imagen_devuelve_none():
+    assert miniatura(b'no es una imagen') is None
+
+
+def test_imagen_de_producto_usa_la_generica_local_sin_foto():
+    assert imagen_de_producto('777', {}) == IMAGEN_SIN_FOTO
+    assert IMAGEN_SIN_FOTO.startswith('data:image/svg+xml')  # nada de servicios externos
+    assert imagen_de_producto('1', {'1': 'data:x'}) == 'data:x'
+
+
+def test_indice_zip_rechaza_zip_demasiado_grande():
     with pytest.raises(ValueError):
-        imagenes_de_zip(_zip({'a.png': b'x' * 100}), max_bytes=10)
+        indice_zip(_zip({'a.png': b'x' * 100}), max_bytes=10)
     with pytest.raises(ValueError):
-        imagenes_de_zip(_zip({'a.png': b'x', 'b.png': b'y'}), max_archivos=1)
+        indice_zip(_zip({'a.png': b'x', 'b.png': b'y'}), max_archivos=1)
 
 
-def test_imagenes_de_zip_invalido_lanza_badzipfile():
+def test_indice_zip_invalido_lanza_badzipfile():
     with pytest.raises(zipfile.BadZipFile):
-        imagenes_de_zip(io.BytesIO(b'no es zip'))
+        indice_zip(io.BytesIO(b'no es zip'))

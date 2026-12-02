@@ -28,8 +28,14 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 ## Datos de entrada (no obvio, el sistema los exporta así)
 - Stock: encabezado en la fila 3 (`header=2`); columnas `Código Producto`, `Rubro`, `Stock Disponible`.
 - Precios: encabezado en la fila 7 (`header=6`); columnas `Código`, `Producto`, `Precio De Venta Con IVA($)`.
-- Fotos: nombre de archivo sin extensión = SKU (sin distinguir mayúsculas). El ZIP se lee **en memoria**, una vez por ZIP
-  y por sesión (`imagenes_de_zip` → `st.session_state.imagenes`), con límite de tamaño/cantidad. No se escribe nada a disco.
+- Fotos: el ZIP real (~1700 fotos, ~100 MB) mezcla nombres por código (`00133.webp`, a veces sin los ceros: `113.webp`)
+  y por nombre de producto como los exporta la tienda (`pulsera-quimica-x50-0.webp`). `buscar_foto` prueba código
+  (ignorando ceros a la izquierda), nombre exacto (slug) y prefijo único. Con los datos del 16/9: 696 de 985 con foto.
+- Solo se achican a 480 px las fotos de productos del catálogo (`fotos_del_catalogo`), en **JPEG**: WeasyPrint mete
+  los JPEG tal cual; WebP/PNG los guarda decodificados (el PDF real pesaba 72 MB, con JPEG 14 MB). Todo en memoria,
+  una vez por ZIP+catálogo y por sesión (`cargar_fotos` en app.py). Productos sin foto: SVG local (`IMAGEN_SIN_FOTO`).
+- La vista previa dibuja **una sola hoja** (con todo el catálogo en el iframe eran ~90 MB por interacción).
+  Los botones de hoja usan `on_click`: cambiar `st.session_state.hoja` después de dibujar su campo da error.
 - Los códigos se leen como texto (`dtype=str`) y se normalizan con `normalizar_sku` (quita "1001.0", vacíos → NA).
 - Los Excel se leen y cruzan una sola vez por par de archivos (`cargar_catalogo` con `st.cache_data`), no en cada interacción.
 - Si cambian los nombres de columna en el sistema, la app se rompe: actualizar `catalogo.py` y los tests.
@@ -42,5 +48,5 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 - Todo texto del usuario o del Excel que va al HTML pasa por `esc()` (app.py).
 
 ## Pendientes conocidos
-- El placeholder de `via.placeholder.com` ya no funciona (productos sin foto salen sin imagen).
 - Los productos se ordenan como texto ("Modelo 10" antes que "Modelo 2").
+- PDF del catálogo completo (169 hojas): ~2,5 min y pico de ~1,3-1,8 GB de memoria en Docker; vigilar en Streamlit Cloud.

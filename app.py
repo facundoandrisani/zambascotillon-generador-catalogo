@@ -11,8 +11,9 @@ from catalogo import (
     armar_catalogo,
     filas_maximas,
     format_precio,
+    fotos_del_catalogo,
     imagen_de_producto,
-    imagenes_de_zip,
+    indice_zip,
     leer_excels,
     medidas_hoja,
     oscurecer,
@@ -163,24 +164,27 @@ def cargar_catalogo(bytes_stock, bytes_precio):
     return armar_catalogo(*leer_excels(io.BytesIO(bytes_stock), io.BytesIO(bytes_precio)))
 
 
-def cargar_imagenes(archivo_zip):
-    """Índice {sku: data URI} del ZIP, guardado en la sesión y rehecho solo cuando cambia el ZIP.
+def cargar_fotos(archivo_zip, df):
+    """Miniaturas {sku: data URI} de los productos del catálogo y la lista de los que no tienen foto.
 
-    Vive en la memoria de cada sesión: no hay archivos en disco que limpiar ni fotos compartidas entre usuarios.
+    Se guardan en la sesión y se rehacen solo cuando cambia el ZIP o el catálogo, no en cada interacción.
+    Viven en la memoria de cada sesión: no hay archivos en disco ni fotos compartidas entre usuarios.
     """
-    zip_id = archivo_zip.file_id if archivo_zip else None
-    if "imagenes" not in st.session_state or st.session_state.zip_id != zip_id:
-        st.session_state.zip_id = zip_id
+    clave = (archivo_zip.file_id if archivo_zip else None, hashlib.sha1("|".join(df['SKU']).encode()).hexdigest())
+    if st.session_state.get("fotos_clave") != clave:
+        st.session_state.fotos_clave = clave
         st.session_state.zip_error = None
-        st.session_state.imagenes = {}
+        st.session_state.fotos, st.session_state.sin_foto = {}, list(df['SKU'])
         if archivo_zip:
             try:
-                st.session_state.imagenes = imagenes_de_zip(archivo_zip)
+                with st.spinner("Buscando las fotos de cada producto…"):
+                    indice = indice_zip(archivo_zip)
+                    st.session_state.fotos, st.session_state.sin_foto = fotos_del_catalogo(archivo_zip, df, indice)
             except (ValueError, zipfile.BadZipFile) as e:
                 st.session_state.zip_error = str(e)
     if st.session_state.zip_error:
         st.error(f"No se pudo usar el ZIP de fotos: {st.session_state.zip_error} Probá con otro ZIP o seguí sin fotos.")
-    return st.session_state.imagenes
+    return st.session_state.fotos, st.session_state.sin_foto
 
 
 src_portada = LOGO_B64
@@ -204,7 +208,8 @@ with col_left:
         )
         archivo_zip = st.file_uploader(
             "Fotos en ZIP (opcional)", type=['zip'],
-            help="Cada foto se llama como el código del producto, por ejemplo G001.png.",
+            help="Cada foto se llama como el código del producto (00133.webp o 133.webp) "
+                 "o como el nombre del producto (pulsera-quimica-x50.webp).",
         )
 
 listo = bool(archivo_stock and archivo_precio)
@@ -228,9 +233,25 @@ if not listo:
         )
     st.stop()
 
-imagenes = cargar_imagenes(archivo_zip)
 df_catalogo = cargar_catalogo(archivo_stock.getvalue(), archivo_precio.getvalue())
 todos_rubros = list(df_catalogo['Rubro'].unique())
+with col_left:
+    imagenes, skus_sin_foto = cargar_fotos(archivo_zip, df_catalogo)
+    if archivo_zip and not st.session_state.zip_error:
+        con_foto = len(df_catalogo) - len(skus_sin_foto)
+        with st.expander(f"Fotos: {con_foto} de {len(df_catalogo)} productos ({len(skus_sin_foto)} sin foto)"):
+            st.caption(
+                "Se busca la foto por código (con o sin ceros adelante) y, si no está, por el nombre del producto. "
+                "Los productos sin foto salen con una imagen genérica."
+            )
+            if skus_sin_foto:
+                faltan = df_catalogo[df_catalogo['SKU'].isin(skus_sin_foto)][['SKU', 'Nombre', 'Rubro']]
+                st.dataframe(faltan, hide_index=True, use_container_width=True, height=240)
+                st.download_button(
+                    "Descargar lista de productos sin foto (CSV)",
+                    faltan.to_csv(index=False).encode("utf-8-sig"),
+                    file_name="productos_sin_foto.csv", mime="text/csv",
+                )
 
 with col_left:
     with st.container(border=True):
@@ -398,67 +419,36 @@ with col_right:
             unsafe_allow_html=True,
         )
     else:
-        pages_rendered = "".join(
-            f'<div class="page-item" id="page-{idx}"{"" if idx == 0 else " hidden"}>{p_code}</div>'
-            for idx, p_code in enumerate(paginas_html)
-        )
-        un_sola = total_hojas == 1
-        js_viewer_html = f"""
+        # Solo se dibuja la hoja que se está mirando: con todo el catálogo (cientos de hojas con fotos)
+        # mandar todas al navegador en cada interacción eran ~90 MB.
+        st.session_state.hoja = min(max(st.session_state.get("hoja", 1), 1), total_hojas)
+
+        def mover_hoja(paso):  # callback: corre antes de dibujar el campo "hoja", así se puede cambiar su valor
+            st.session_state.hoja = min(max(st.session_state.hoja + paso, 1), total_hojas)
+
+        n1, n2, n3 = st.columns([1, 3, 1], vertical_alignment="bottom")
+        n1.button("‹", help="Hoja anterior", disabled=st.session_state.hoja <= 1, use_container_width=True,
+                  on_click=mover_hoja, args=(-1,))
+        n2.number_input(f"Hoja (de {total_hojas})", 1, total_hojas, key="hoja")
+        n3.button("›", help="Hoja siguiente", disabled=st.session_state.hoja >= total_hojas, use_container_width=True,
+                  on_click=mover_hoja, args=(1,))
+        visor_html = f"""
         <!DOCTYPE html>
         <html lang="es">
-        <head>
-            <meta charset="utf-8">
-            <style>{dynamic_css}</style>
-        </head>
+        <head><meta charset="utf-8"><style>{dynamic_css}</style></head>
         <body class="visor">
-            <nav class="nav-js-bar" aria-label="Hojas del catálogo">
-                <button type="button" class="btn-nav" id="btn-prev" onclick="irA(actual - 1)" disabled>‹ Anterior</button>
-                <div class="contador">
-                    <label for="page-num-inp">Hoja</label>
-                    <input type="number" id="page-num-inp" class="input-jump" value="1" min="1" max="{total_hojas}"
-                           inputmode="numeric" autocomplete="off" onchange="irA(parseInt(this.value, 10) - 1)">
-                    <span>de {total_hojas}</span>
-                </div>
-                <button type="button" class="btn-nav" id="btn-next" onclick="irA(actual + 1)"{" disabled" if un_sola else ""}>Siguiente ›</button>
-            </nav>
-            <p id="estado" aria-live="polite" style="position:absolute;left:-9999px;">Hoja 1 de {total_hojas}</p>
-            <div id="pages-container">{pages_rendered}</div>
+            <div class="page-item">{paginas_html[st.session_state.hoja - 1]}</div>
             <script>
-                var actual = 0;
-                var total = {total_hojas};
-                var anchoHojaPx = {med['ancho'] * 96 / 25.4:.1f};
-                function irA(idx) {{
-                    if (isNaN(idx)) idx = actual;
-                    idx = Math.max(0, Math.min(total - 1, idx));
-                    for (var i = 0; i < total; i++) {{
-                        document.getElementById('page-' + i).hidden = (i !== idx);
-                    }}
-                    actual = idx;
-                    document.getElementById('page-num-inp').value = idx + 1;
-                    document.getElementById('btn-prev').disabled = (idx === 0);
-                    document.getElementById('btn-next').disabled = (idx === total - 1);
-                    document.getElementById('estado').textContent = 'Hoja ' + (idx + 1) + ' de ' + total;
-                    try {{ sessionStorage.setItem('zambas-hoja', String(idx)); }} catch (e) {{}}
-                }}
                 // La hoja mide su tamaño A4 real; acá se achica para que entre en el ancho disponible.
+                var anchoHojaPx = {med['ancho'] * 96 / 25.4:.1f};
                 function ajustar() {{
                     var escala = Math.min(1, (document.body.clientWidth - 32) / anchoHojaPx);
                     document.querySelectorAll('.pagina').forEach(function (p) {{ p.style.zoom = escala; }});
                 }}
-                document.addEventListener('keydown', function (e) {{
-                    if (e.target.tagName === 'INPUT') return;
-                    if (e.key === 'ArrowLeft') irA(actual - 1);
-                    if (e.key === 'ArrowRight') irA(actual + 1);
-                }});
                 window.addEventListener('resize', ajustar);
                 ajustar();
-                // Al cambiar un ajuste la vista previa se vuelve a dibujar: se queda en la hoja que estabas mirando.
-                var guardada = 0;
-                try {{ guardada = parseInt(sessionStorage.getItem('zambas-hoja') || '0', 10); }} catch (e) {{}}
-                if (guardada > 0) irA(guardada);
             </script>
         </body>
         </html>
         """
-        st.iframe(js_viewer_html, height="content")
-        st.caption("Tip: con las flechas ← → del teclado pasás de hoja (hacé clic en la vista previa primero).")
+        st.iframe(visor_html, height="content")
