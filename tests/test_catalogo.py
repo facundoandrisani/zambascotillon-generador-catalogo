@@ -221,10 +221,19 @@ def test_indice_zip_ignora_basura_y_separa_codigos_de_nombres():
         'cinta-arco-de-globos-x5mts-1xijp-0.webp': b'd',
     }))
     assert indice['codigos']['133'] == 'imagenes/00133.webp'
-    assert indice['codigos']['g001'] == 'sub/G001.png'
+    assert indice['exactos']['00133'] == 'imagenes/00133.webp'
+    assert indice['exactos']['g001'] == 'sub/G001.png'
     assert indice['nombres']['pulsera-quimica-x50'] == 'pulsera-quimica-x50-0.webp'
     assert indice['nombres']['cinta-arco-de-globos-x5mts'] == 'cinta-arco-de-globos-x5mts-1xijp-0.webp'
-    assert not any('notas' in f or '__MACOSX' in f for f in indice['codigos'].values())
+    assert not any('notas' in f or '__MACOSX' in f for f in indice['exactos'].values())
+
+
+def test_buscar_foto_prefiere_nombre_exacto_antes_que_codigo_sin_ceros():
+    # Regresión con datos reales: "373.webp" son globos banana; el 00373 es un delantal con foto por nombre.
+    indice = indice_zip(_zip({'373.webp': b'x', 'delantal-paisana-0.webp': b'y', '00491.webp': b'z', '0491.webp': b'w'}))
+    assert buscar_foto('00373', 'DELANTAL PAISANA', indice) == 'delantal-paisana-0.webp'
+    assert buscar_foto('00373', 'OTRO PRODUCTO', indice) == '373.webp'  # sin foto por nombre, sigue usando el código
+    assert buscar_foto('00491', 'X', indice) == '00491.webp'            # el código exacto gana sobre "0491"
 
 
 @pytest.mark.parametrize('sku,nombre,esperado', [
