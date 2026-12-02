@@ -2,14 +2,12 @@ import base64
 import html
 import io
 import os
-import shutil
-import tempfile
 import zipfile
 
 import streamlit as st
 import streamlit.components.v1 as components
 
-from catalogo import armar_catalogo, extraer_zip_imagenes, format_precio, leer_excels, obtener_imagen_base64
+from catalogo import armar_catalogo, format_precio, imagen_de_producto, imagenes_de_zip, leer_excels
 
 # --- IMPORTACIÓN SEGURA DE WEASYPRINT ---
 try:
@@ -113,6 +111,37 @@ with st.sidebar.expander("5. Visibilidad de Elementos", expanded=False):
 
 PASTEL_COLORS = ["#FDEEF0", "#EEF2FD", "#EDF7ED", "#FFF5EA", "#F5EEFA", "#EBF7F8"]
 
+
+def esc(valor):
+    """Escapa cualquier texto del usuario o del Excel antes de meterlo en el HTML."""
+    return html.escape(str(valor))
+
+
+@st.cache_data(max_entries=4)
+def cargar_catalogo(bytes_stock, bytes_precio):
+    """Lee y cruza los Excel solo cuando cambian los archivos, no en cada interacción."""
+    return armar_catalogo(*leer_excels(io.BytesIO(bytes_stock), io.BytesIO(bytes_precio)))
+
+
+def cargar_imagenes(archivo_zip):
+    """Índice {sku: data URI} del ZIP, guardado en la sesión y rehecho solo cuando cambia el ZIP.
+
+    Vive en la memoria de cada sesión: no hay archivos en disco que limpiar ni fotos compartidas entre usuarios.
+    """
+    zip_id = archivo_zip.file_id if archivo_zip else None
+    if "imagenes" not in st.session_state or st.session_state.zip_id != zip_id:
+        st.session_state.zip_id = zip_id
+        st.session_state.zip_error = None
+        st.session_state.imagenes = {}
+        if archivo_zip:
+            try:
+                st.session_state.imagenes = imagenes_de_zip(archivo_zip)
+            except (ValueError, zipfile.BadZipFile) as e:
+                st.session_state.zip_error = str(e)
+    if st.session_state.zip_error:
+        st.error(f"No se pudo usar el ZIP de imágenes: {st.session_state.zip_error}")
+    return st.session_state.imagenes
+
 src_portada = LOGO_B64
 if archivo_portada is not None:
     b64 = base64.b64encode(archivo_portada.getvalue()).decode()
@@ -129,27 +158,8 @@ with col_left:
     archivo_zip = st.file_uploader("ZIP de Imágenes", type=['zip'])
 
 if archivo_stock and archivo_precio:
-    # Carpeta de fotos propia de cada sesión: en el servidor no se mezclan las fotos de distintos usuarios.
-    if "carpeta_img" not in st.session_state:
-        st.session_state.carpeta_img = tempfile.mkdtemp(prefix="zambas_img_")
-    carpeta_img = st.session_state.carpeta_img
-
-    # Solo se re-extrae cuando cambia el ZIP; si se quita, la carpeta queda vacía.
-    zip_actual = archivo_zip.file_id if archivo_zip else None
-    if st.session_state.get("zip_extraido") != zip_actual:
-        try:
-            if archivo_zip:
-                extraer_zip_imagenes(archivo_zip, carpeta_img)
-            else:
-                shutil.rmtree(carpeta_img, ignore_errors=True)
-            st.session_state.zip_extraido = zip_actual
-        except (ValueError, zipfile.BadZipFile) as e:
-            shutil.rmtree(carpeta_img, ignore_errors=True)
-            st.session_state.zip_extraido = None
-            st.error(f"No se pudo usar el ZIP de imágenes: {e}")
-
-    df_stock, df_precio = leer_excels(archivo_stock, archivo_precio)
-    df_catalogo = armar_catalogo(df_stock, df_precio)
+    imagenes = cargar_imagenes(archivo_zip)
+    df_catalogo = cargar_catalogo(archivo_stock.getvalue(), archivo_precio.getvalue())
 
     todos_rubros = list(df_catalogo['Rubro'].unique())
 
@@ -207,9 +217,8 @@ if archivo_stock and archivo_precio:
     .pagina {{ background-color: {color_fondo_hoja} !important; color: {color_texto_principal} !important; }}
     """
 
-    # Todo texto que viene del usuario o del Excel se escapa antes de meterlo en el HTML.
-    titulo_html = html.escape(titulo_pdf)
-    subtitulo_html = html.escape(subtitulo_portada)
+    titulo_html = esc(titulo_pdf)
+    subtitulo_html = esc(subtitulo_portada)
 
     paginas_html = []
     if incluir_portada:
@@ -239,13 +248,13 @@ if archivo_stock and archivo_precio:
             chunk_productos = productos[page_idx:page_idx + prods_por_pagina]
 
             h_code = '<div class="pagina">'
-            header_title = f"{titulo_html} — {html.escape(rubro)}" if titulo_pdf else html.escape(rubro)
+            header_title = " — ".join(esc(t) for t in (titulo_pdf, rubro) if t)
             h_code += f'<div class="header-cat"><h1>{header_title}</h1>{header_logo_tag}</div>'
             h_code += '<div class="grilla">'
 
             for prod_idx, (_, row) in enumerate(chunk_productos):
                 sku_str = str(row['SKU']).strip()
-                src_imagen = obtener_imagen_base64(sku_str, carpeta_img)
+                src_imagen = imagen_de_producto(sku_str, imagenes)
                 precio_fmt = format_precio(row['Precio'])
 
                 if modo_fondo_tarjetas == "Pastel Variado (como la muestra)":
@@ -267,10 +276,10 @@ if archivo_stock and archivo_precio:
                     h_code += f'<img class="imagen-producto" src="{src_imagen}">'
 
                 h_code += '</div>'
-                h_code += f'<div class="titulo">{html.escape(str(row["Nombre"]))}</div>'
+                h_code += f'<div class="titulo">{esc(row["Nombre"])}</div>'
 
                 if mostrar_sku:
-                    h_code += f'<div class="sku">COD: {html.escape(sku_str)}</div>'
+                    h_code += f'<div class="sku">COD: {esc(sku_str)}</div>'
                 if mostrar_stock:
                     h_code += f'<div class="{clase_stock}">{txt_stock}</div>'
                 if mostrar_precio:

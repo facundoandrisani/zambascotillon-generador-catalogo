@@ -3,7 +3,7 @@
 App Streamlit que genera catálogos PDF para Zambas Cotillón a partir de un Excel de stock, un Excel de precios y un ZIP de fotos. El PDF se genera con WeasyPrint.
 
 - `app.py`: interfaz, armado del HTML de cada hoja, vista previa y PDF.
-- `catalogo.py`: lectura y cruce de los Excel, formato de precio, búsqueda de fotos (con tests en `tests/`).
+- `catalogo.py`: lectura y cruce de los Excel, formato de precio, fotos del ZIP por código (con tests en `tests/`).
 
 ## Requisitos
 

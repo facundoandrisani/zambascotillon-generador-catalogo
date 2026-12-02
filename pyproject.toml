@@ -5,7 +5,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 130
 target-version = "py311"
-extend-exclude = ["venv", "temp_imagenes"]
+extend-exclude = ["venv"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]

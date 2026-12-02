@@ -8,21 +8,44 @@ import pytest
 from catalogo import (
     IMAGEN_SIN_FOTO,
     armar_catalogo,
-    extraer_zip_imagenes,
     format_precio,
+    imagen_de_producto,
+    imagenes_de_zip,
     leer_excels,
     normalizar_sku,
-    obtener_imagen_base64,
 )
+
+ENCABEZADO_STOCK = ['Código Producto', 'Rubro', 'Stock Disponible']
+ENCABEZADO_PRECIO = ['Código', 'Producto', 'Precio De Venta Con IVA($)']
 
 
 def _stock(filas):
-    return pd.DataFrame(filas, columns=['Código Producto', 'Rubro', 'Stock Disponible'])
+    return pd.DataFrame(filas, columns=ENCABEZADO_STOCK)
 
 
 def _precios(filas):
-    return pd.DataFrame(filas, columns=['Código', 'Producto', 'Precio De Venta Con IVA($)'])
+    return pd.DataFrame(filas, columns=ENCABEZADO_PRECIO)
 
+
+def _excel(filas_basura, encabezado, datos):
+    """Excel en memoria con el formato del sistema: filas de basura arriba del encabezado."""
+    buf = io.BytesIO()
+    filas = [['basura']] * filas_basura + [encabezado] + datos
+    pd.DataFrame(filas).to_excel(buf, header=False, index=False)
+    buf.seek(0)
+    return buf
+
+
+def _zip(archivos):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        for nombre, data in archivos.items():
+            z.writestr(nombre, data)
+    buf.seek(0)
+    return buf
+
+
+# --- armar_catalogo / normalizar_sku ---
 
 def test_armar_catalogo_cruza_por_codigo_y_descarta_sin_stock():
     stock = _stock([
@@ -61,42 +84,9 @@ def test_armar_catalogo_no_modifica_los_dataframes_de_entrada():
     assert 'SKU' not in precios.columns
 
 
-def test_format_precio_estilo_argentino():
-    assert format_precio(1234.5) == '$1.234,50'
-    assert format_precio(0) == '$0,00'
-    assert format_precio('s/d') == '$s/d'
-
-
-def test_leer_excels_respeta_filas_de_encabezado():
-    def excel(filas_basura, encabezado, datos):
-        buf = io.BytesIO()
-        filas = [['basura']] * filas_basura + [encabezado] + datos
-        pd.DataFrame(filas).to_excel(buf, header=False, index=False)
-        buf.seek(0)
-        return buf
-
-    stock = excel(2, ['Código Producto', 'Rubro', 'Stock Disponible'], [['A1', 'globos', 4]])
-    precios = excel(6, ['Código', 'Producto', 'Precio De Venta Con IVA($)'], [['A1', 'Globo', 10]])
-
-    df_stock, df_precio = leer_excels(stock, precios)
-    cat = armar_catalogo(df_stock, df_precio)
-
-    assert list(cat['SKU']) == ['A1']
-
-
-def test_obtener_imagen_busca_por_sku_sin_importar_mayusculas(tmp_path):
-    sub = tmp_path / 'fotos'
-    sub.mkdir()
-    (sub / 'Ab12.JPG').write_bytes(b'img')
-
-    uri = obtener_imagen_base64(' ab12 ', tmp_path)
-
-    assert uri == 'data:image/jpeg;base64,' + base64.b64encode(b'img').decode()
-
-
-def test_normalizar_sku_quita_punto_cero_de_columnas_float():
-    serie = pd.Series([1001.0, None, ' AB-1 ', '0012', 7])
-    assert list(normalizar_sku(serie).fillna('<NA>')) == ['1001', '<NA>', 'AB-1', '0012', '7']
+def test_normalizar_sku_quita_punto_cero_y_vacios_quedan_na():
+    serie = pd.Series([1001.0, None, ' AB-1 ', '0012', 7, '  '])
+    assert list(normalizar_sku(serie).fillna('<NA>')) == ['1001', '<NA>', 'AB-1', '0012', '7', '<NA>']
 
 
 def test_armar_catalogo_codigos_numericos_con_celda_vacia_igual_cruzan():
@@ -113,63 +103,50 @@ def test_armar_catalogo_codigos_vacios_no_se_emparejan_entre_si():
     assert armar_catalogo(stock, precios).empty
 
 
+# --- leer_excels ---
+
+def test_leer_excels_respeta_filas_de_encabezado():
+    stock = _excel(2, ENCABEZADO_STOCK, [['A1', 'globos', 4]])
+    precios = _excel(6, ENCABEZADO_PRECIO, [['A1', 'Globo', 10]])
+
+    cat = armar_catalogo(*leer_excels(stock, precios))
+
+    assert list(cat['SKU']) == ['A1']
+
+
+def test_leer_excels_codigos_numericos_con_celda_vacia_cruzan():
+    # Regresión desde el Excel real: la celda vacía no debe convertir los códigos en "1001.0".
+    stock = _excel(2, ENCABEZADO_STOCK, [[1001, 'globos', 4], [None, 'globos', 1]])
+    precios = _excel(6, ENCABEZADO_PRECIO, [[1001, 'Globo', 10]])
+
+    cat = armar_catalogo(*leer_excels(stock, precios))
+
+    assert list(cat['SKU']) == ['1001']
+
+
 def test_leer_excels_acepta_precios_en_xls(tmp_path):
     xlwt = pytest.importorskip('xlwt')
     libro = xlwt.Workbook()
     hoja = libro.add_sheet('Precios')
-    for i, valor in enumerate(['Código', 'Producto', 'Precio De Venta Con IVA($)']):
-        hoja.write(6, i, valor)
-    for i, valor in enumerate([1001, 'Globo', 99.5]):
-        hoja.write(7, i, valor)
+    for fila, valores in ((6, ENCABEZADO_PRECIO), (7, [1001, 'Globo', 99.5])):
+        for col, valor in enumerate(valores):
+            hoja.write(fila, col, valor)
     ruta_xls = tmp_path / 'precios.xls'
     libro.save(str(ruta_xls))
 
-    buf = io.BytesIO()
-    filas = [['x']] * 2 + [['Código Producto', 'Rubro', 'Stock Disponible'], [1001, 'globos', 2]]
-    pd.DataFrame(filas).to_excel(buf, header=False, index=False)
-    buf.seek(0)
+    stock = _excel(2, ENCABEZADO_STOCK, [[1001, 'globos', 2]])
+    cat = armar_catalogo(*leer_excels(stock, ruta_xls))
 
-    cat = armar_catalogo(*leer_excels(buf, ruta_xls))
     assert list(cat['SKU']) == ['1001']
     assert list(cat['Precio']) == [99.5]
 
 
-def _zip(archivos):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w') as z:
-        for nombre, data in archivos.items():
-            z.writestr(nombre, data)
-    buf.seek(0)
-    return buf
+# --- format_precio ---
 
-
-def test_extraer_zip_solo_imagenes_planas_y_limpia_lo_anterior(tmp_path):
-    destino = tmp_path / 'fotos'
-    destino.mkdir()
-    (destino / 'VIEJA.png').write_bytes(b'old')
-
-    n = extraer_zip_imagenes(_zip({
-        'sub/G001.png': b'a',
-        '../../escape.jpg': b'b',
-        '__MACOSX/._G001.png': b'c',
-        'notas.txt': b'd',
-    }), destino)
-
-    assert n == 2
-    assert sorted(p.name for p in destino.iterdir()) == ['G001.png', 'escape.jpg']
-    assert not (tmp_path / 'escape.jpg').exists()
-
-
-def test_extraer_zip_rechaza_zip_demasiado_grande(tmp_path):
-    with pytest.raises(ValueError):
-        extraer_zip_imagenes(_zip({'a.png': b'x' * 100}), tmp_path / 'f', max_bytes=10)
-    with pytest.raises(ValueError):
-        extraer_zip_imagenes(_zip({'a.png': b'x', 'b.png': b'y'}), tmp_path / 'f', max_archivos=1)
-
-
-def test_extraer_zip_invalido_lanza_badzipfile(tmp_path):
-    with pytest.raises(zipfile.BadZipFile):
-        extraer_zip_imagenes(io.BytesIO(b'no es zip'), tmp_path / 'f')
+def test_format_precio_estilo_argentino():
+    assert format_precio(1234.5) == '$1.234,50'
+    assert format_precio(0) == '$0,00'
+    assert format_precio('s/d') == '$s/d'
 
 
 def test_format_precio_con_tipo_raro_no_rompe():
@@ -182,6 +159,34 @@ def test_format_precio_con_tipo_raro_no_rompe():
     assert format_precio(Raro()) == '$raro'
 
 
-def test_obtener_imagen_sin_foto_devuelve_placeholder(tmp_path):
-    assert obtener_imagen_base64('nada', tmp_path) == IMAGEN_SIN_FOTO
-    assert obtener_imagen_base64('nada', tmp_path / 'no-existe') == IMAGEN_SIN_FOTO
+# --- imágenes ---
+
+def test_imagenes_de_zip_indexa_solo_imagenes_por_sku():
+    indice = imagenes_de_zip(_zip({
+        'sub/Ab12.JPG': b'img',
+        '__MACOSX/._Ab12.JPG': b'basura',
+        'notas.txt': b'texto',
+        'G001.png': b'png',
+    }))
+
+    assert sorted(indice) == ['ab12', 'g001']
+    assert indice['ab12'] == 'data:image/jpeg;base64,' + base64.b64encode(b'img').decode()
+
+
+def test_imagen_de_producto_busca_sin_importar_mayusculas_ni_espacios():
+    indice = imagenes_de_zip(_zip({'Ab12.png': b'x'}))
+    assert imagen_de_producto(' AB12 ', indice).startswith('data:image/png;base64,')
+    assert imagen_de_producto('nada', indice) == IMAGEN_SIN_FOTO
+    assert imagen_de_producto('nada', {}) == IMAGEN_SIN_FOTO
+
+
+def test_imagenes_de_zip_rechaza_zip_demasiado_grande():
+    with pytest.raises(ValueError):
+        imagenes_de_zip(_zip({'a.png': b'x' * 100}), max_bytes=10)
+    with pytest.raises(ValueError):
+        imagenes_de_zip(_zip({'a.png': b'x', 'b.png': b'y'}), max_archivos=1)
+
+
+def test_imagenes_de_zip_invalido_lanza_badzipfile():
+    with pytest.raises(zipfile.BadZipFile):
+        imagenes_de_zip(io.BytesIO(b'no es zip'))

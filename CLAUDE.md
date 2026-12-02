@@ -20,9 +20,10 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 ## Datos de entrada (no obvio, el sistema los exporta así)
 - Stock: encabezado en la fila 3 (`header=2`); columnas `Código Producto`, `Rubro`, `Stock Disponible`.
 - Precios: encabezado en la fila 7 (`header=6`); columnas `Código`, `Producto`, `Precio De Venta Con IVA($)`.
-- Fotos: nombre de archivo sin extensión = SKU (sin distinguir mayúsculas). Se extraen solo imágenes, sin subcarpetas,
-  a una carpeta temporal **por sesión** (`st.session_state.carpeta_img`), con límite de tamaño/cantidad (`extraer_zip_imagenes`).
-- Los códigos se normalizan con `normalizar_sku`: una celda vacía hace que pandas lea 1001 como 1001.0.
+- Fotos: nombre de archivo sin extensión = SKU (sin distinguir mayúsculas). El ZIP se lee **en memoria**, una vez por ZIP
+  y por sesión (`imagenes_de_zip` → `st.session_state.imagenes`), con límite de tamaño/cantidad. No se escribe nada a disco.
+- Los códigos se leen como texto (`dtype=str`) y se normalizan con `normalizar_sku` (quita "1001.0", vacíos → NA).
+- Los Excel se leen y cruzan una sola vez por par de archivos (`cargar_catalogo` con `st.cache_data`), no en cada interacción.
 - Si cambian los nombres de columna en el sistema, la app se rompe: actualizar `catalogo.py` y los tests.
 
 ## Convenciones
@@ -30,7 +31,7 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 - **Python 3.11 o más** (pandas 3 lo exige): CI, devcontainer y la app en Streamlit Cloud (se elige en *Advanced settings* al desplegar).
 - Versiones fijadas en `requirements.txt`.
 - WeasyPrint en Windows necesita GTK3; sin él la app muestra solo la vista previa (`WEASYPRINT_OK`).
-- Todo texto del usuario o del Excel que va al HTML pasa por `html.escape`.
+- Todo texto del usuario o del Excel que va al HTML pasa por `esc()` (app.py).
 
 ## Pendientes conocidos
 - Los selectores "Estilo de partida" (plantillas) y "Orientación de Hoja" no se usan todavía.
