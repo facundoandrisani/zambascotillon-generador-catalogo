@@ -1,10 +1,15 @@
-import streamlit as st
-import pandas as pd
-import zipfile
-import os
-import io
 import base64
+import html
+import io
+import os
+import shutil
+import tempfile
+import zipfile
+
+import streamlit as st
 import streamlit.components.v1 as components
+
+from catalogo import armar_catalogo, extraer_zip_imagenes, format_precio, leer_excels, obtener_imagen_base64
 
 # --- IMPORTACIÓN SEGURA DE WEASYPRINT ---
 try:
@@ -69,7 +74,7 @@ with st.sidebar.expander("2. Página de Portada", expanded=False):
     subtitulo_portada = "Catálogo Oficial de Productos"
     archivo_portada = None
     modo_img_portada = "Centrada Destacada"
-    
+
     if incluir_portada:
         subtitulo_portada = st.text_input("Subtítulo / Bajada", value="Catálogo Oficial de Productos")
         archivo_portada = st.file_uploader("Imagen / Logo de Portada (Opcional)", type=['png', 'jpg', 'jpeg'])
@@ -80,7 +85,7 @@ with st.sidebar.expander("3. Colores del Catálogo", expanded=False):
     color_texto_principal = st.color_picker("Títulos y Textos", value="#1A1A1A")
     color_precio_bg = st.color_picker("Color Principal / Botón Precio", value="#F29F05")
     color_precio_txt = st.color_picker("Texto del Precio", value="#FFFFFF")
-    
+
     modo_fondo_tarjetas = st.selectbox(
         "Fondo de Cajas de Foto",
         ["Pastel Variado (como la muestra)", "Color Único Personalizado", "Blanco / Transparente"]
@@ -90,7 +95,7 @@ with st.sidebar.expander("3. Colores del Catálogo", expanded=False):
 with st.sidebar.expander("4. Grilla, Orientación y Fotos", expanded=False):
     orientacion = st.radio("Orientación de Hoja:", ["Vertical (Portrait)", "Horizontal (Landscape)"])
     page_orientation_css = "portrait" if "Vertical" in orientacion else "landscape"
-    
+
     num_cols = st.slider("Productos por fila (Columnas)", 1, 4, 3)
     num_rows = st.slider("Filas por página", 1, 4, 2)
     prods_por_pagina = num_cols * num_rows
@@ -108,29 +113,6 @@ with st.sidebar.expander("5. Visibilidad de Elementos", expanded=False):
 
 PASTEL_COLORS = ["#FDEEF0", "#EEF2FD", "#EDF7ED", "#FFF5EA", "#F5EEFA", "#EBF7F8"]
 
-def obtener_imagen_base64(sku, carpeta_base):
-    if os.path.exists(carpeta_base):
-        for root, _, archivos in os.walk(carpeta_base):
-            for archivo in archivos:
-                nombre_sin_ext = str(os.path.splitext(archivo)[0]).strip().lower()
-                if nombre_sin_ext == str(sku).strip().lower():
-                    abs_path = os.path.join(root, archivo)
-                    try:
-                        with open(abs_path, "rb") as f:
-                            data = f.read()
-                            ext = os.path.splitext(archivo)[1].lower().replace(".", "")
-                            mime = "jpeg" if ext in ["jpg", "jpeg"] else ext
-                            return f"data:image/{mime};base64,{base64.b64encode(data).decode('utf-8')}"
-                    except Exception:
-                        pass
-    return "https://via.placeholder.com/400?text=Sin+Foto"
-
-def format_precio(valor):
-    try:
-        return f"${valor:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
-    except:
-        return f"${valor}"
-
 src_portada = LOGO_B64
 if archivo_portada is not None:
     b64 = base64.b64encode(archivo_portada.getvalue()).decode()
@@ -147,29 +129,33 @@ with col_left:
     archivo_zip = st.file_uploader("ZIP de Imágenes", type=['zip'])
 
 if archivo_stock and archivo_precio:
-    carpeta_img = "temp_imagenes"
-    if archivo_zip:
-        with zipfile.ZipFile(archivo_zip, 'r') as zip_ref:
-            zip_ref.extractall(carpeta_img)
+    # Carpeta de fotos propia de cada sesión: en el servidor no se mezclan las fotos de distintos usuarios.
+    if "carpeta_img" not in st.session_state:
+        st.session_state.carpeta_img = tempfile.mkdtemp(prefix="zambas_img_")
+    carpeta_img = st.session_state.carpeta_img
 
-    df_stock = pd.read_excel(archivo_stock, header=2)
-    df_precio = pd.read_excel(archivo_precio, header=6)
+    # Solo se re-extrae cuando cambia el ZIP; si se quita, la carpeta queda vacía.
+    zip_actual = archivo_zip.file_id if archivo_zip else None
+    if st.session_state.get("zip_extraido") != zip_actual:
+        try:
+            if archivo_zip:
+                extraer_zip_imagenes(archivo_zip, carpeta_img)
+            else:
+                shutil.rmtree(carpeta_img, ignore_errors=True)
+            st.session_state.zip_extraido = zip_actual
+        except (ValueError, zipfile.BadZipFile) as e:
+            shutil.rmtree(carpeta_img, ignore_errors=True)
+            st.session_state.zip_extraido = None
+            st.error(f"No se pudo usar el ZIP de imágenes: {e}")
 
-    df_stock['SKU'] = df_stock['Código Producto'].astype(str).str.strip()
-    df_precio['SKU'] = df_precio['Código'].astype(str).str.strip()
-    df_stock['Rubro'] = df_stock['Rubro'].fillna('Otras Categorías').astype(str).str.title()
-    df_stock['Stock Disponible'] = pd.to_numeric(df_stock['Stock Disponible'], errors='coerce').fillna(0)
-    df_stock_pos = df_stock[df_stock['Stock Disponible'] > 0]
-
-    df_catalogo = pd.merge(df_precio, df_stock_pos[['SKU', 'Stock Disponible', 'Rubro']], on='SKU', how='inner')
-    df_catalogo = df_catalogo.rename(columns={'Producto': 'Nombre', 'Precio De Venta Con IVA($)': 'Precio', 'Stock Disponible': 'Stock'})
-    df_catalogo = df_catalogo.sort_values(by=['Rubro', 'Nombre'])
+    df_stock, df_precio = leer_excels(archivo_stock, archivo_precio)
+    df_catalogo = armar_catalogo(df_stock, df_precio)
 
     todos_rubros = list(df_catalogo['Rubro'].unique())
 
     with col_left:
         st.subheader("2. Selección de Categorías")
-        
+
         # --- CALLBACKS DE SELECCIÓN SIN ERRORES ---
         for r in todos_rubros:
             if f"chk_{r}" not in st.session_state:
@@ -188,10 +174,10 @@ if archivo_stock and archivo_precio:
 
         st.checkbox("SELECCIONAR TODOS LOS RUBROS", key="master_toggle", on_change=on_master_toggle)
         st.markdown("---")
-        
+
         col_c1, col_c2, col_c3 = st.columns(3)
         cols = [col_c1, col_c2, col_c3]
-        
+
         rubros_elegidos = []
         for idx, rubro in enumerate(todos_rubros):
             with cols[idx % 3]:
@@ -221,22 +207,26 @@ if archivo_stock and archivo_precio:
     .pagina {{ background-color: {color_fondo_hoja} !important; color: {color_texto_principal} !important; }}
     """
 
+    # Todo texto que viene del usuario o del Excel se escapa antes de meterlo en el HTML.
+    titulo_html = html.escape(titulo_pdf)
+    subtitulo_html = html.escape(subtitulo_portada)
+
     paginas_html = []
     if incluir_portada:
         if modo_img_portada == "Fondo Completo (Full Bleed)" and src_portada:
             paginas_html.append(f"""
             <div class="pagina portada portada-fullbleed" style="background-image: url('{src_portada}');">
                 <div class="portada-overlay">
-                    <div class="titulo-portada">{titulo_pdf}</div>
-                    <div class="subtitulo-portada">{subtitulo_portada}</div>
+                    <div class="titulo-portada">{titulo_html}</div>
+                    <div class="subtitulo-portada">{subtitulo_html}</div>
                 </div>
             </div>""")
         else:
             img_html = f'<img class="img-portada" src="{src_portada}">' if (src_portada and modo_img_portada == "Centrada Destacada") else ''
             paginas_html.append(f"""
             <div class="pagina portada">
-                <div class="titulo-portada">{titulo_pdf}</div>
-                <div class="subtitulo-portada">{subtitulo_portada}</div>
+                <div class="titulo-portada">{titulo_html}</div>
+                <div class="subtitulo-portada">{subtitulo_html}</div>
                 {img_html}
             </div>""")
 
@@ -247,12 +237,12 @@ if archivo_stock and archivo_precio:
         productos = list(df_rubro.iterrows())
         for page_idx in range(0, len(productos), prods_por_pagina):
             chunk_productos = productos[page_idx:page_idx + prods_por_pagina]
-            
+
             h_code = '<div class="pagina">'
-            header_title = f"{titulo_pdf} — {rubro}" if titulo_pdf else rubro
+            header_title = f"{titulo_html} — {html.escape(rubro)}" if titulo_pdf else html.escape(rubro)
             h_code += f'<div class="header-cat"><h1>{header_title}</h1>{header_logo_tag}</div>'
             h_code += '<div class="grilla">'
-            
+
             for prod_idx, (_, row) in enumerate(chunk_productos):
                 sku_str = str(row['SKU']).strip()
                 src_imagen = obtener_imagen_base64(sku_str, carpeta_img)
@@ -270,31 +260,31 @@ if archivo_stock and archivo_precio:
 
                 h_code += '<div class="tarjeta">'
                 h_code += f'<div class="box-imagen" style="background-color: {bg_color};">'
-                
+
                 if usar_circulo_foto:
                     h_code += f'<div class="circulo-imagen"><img class="imagen-producto" src="{src_imagen}"></div>'
                 else:
                     h_code += f'<img class="imagen-producto" src="{src_imagen}">'
-                    
+
                 h_code += '</div>'
-                h_code += f'<div class="titulo">{row["Nombre"]}</div>'
-                
+                h_code += f'<div class="titulo">{html.escape(str(row["Nombre"]))}</div>'
+
                 if mostrar_sku:
-                    h_code += f'<div class="sku">COD: {sku_str}</div>'
+                    h_code += f'<div class="sku">COD: {html.escape(sku_str)}</div>'
                 if mostrar_stock:
                     h_code += f'<div class="{clase_stock}">{txt_stock}</div>'
                 if mostrar_precio:
                     h_code += f'<div class="precio-pill">{precio_fmt}</div>'
-                    
+
                 h_code += '</div>'
-                    
+
             h_code += '</div></div>'
             paginas_html.append(h_code)
 
     # --- COLUMNA DERECHA: VISTA PREVIA INSTANTÁNEA JS ---
     with col_right:
         st.subheader("Vista Previa en Vivo")
-        
+
         total_hojas = len(paginas_html)
         if total_hojas == 0:
             st.warning("No hay productos seleccionados para mostrar.")
@@ -308,7 +298,7 @@ if archivo_stock and archivo_precio:
             <!DOCTYPE html>
             <html>
             <head>
-                <meta charset="uDFtf-8">
+                <meta charset="utf-8">
                 <style>{dynamic_css}</style>
             </head>
             <body>
@@ -320,7 +310,7 @@ if archivo_stock and archivo_precio:
                     </div>
                     <button class="btn-nav" onclick="nextPage()">Siguiente ›</button>
                 </div>
-                
+
                 <div id="pages-container">
                     {pages_rendered}
                 </div>
@@ -332,7 +322,7 @@ if archivo_stock and archivo_precio:
                     function updatePage(idx) {{
                         if (idx < 0) idx = 0;
                         if (idx >= total) idx = total - 1;
-                        
+
                         for (var i = 0; i < total; i++) {{
                             var el = document.getElementById('page-' + i);
                             if (el) el.style.display = (i === idx) ? 'block' : 'none';
@@ -349,7 +339,7 @@ if archivo_stock and archivo_precio:
             </body>
             </html>
             """
-            
+
             components.html(js_viewer_html, height=880, scrolling=True)
 
     with col_left:

@@ -1,0 +1,17 @@
+# Entorno
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Fotos extraídas del ZIP en cada ejecución
+temp_imagenes/
+
+# Secretos
+.env
+.streamlit/secrets.toml
+
+# Grafo de graphify (local, se regenera con /graphify . --update)
+graphify-out/
