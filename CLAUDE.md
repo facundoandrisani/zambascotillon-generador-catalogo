@@ -8,6 +8,9 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 - `app.py`: UI (barra lateral de personalización), arma el HTML de cada hoja a mano, vista previa con visor JS y PDF con WeasyPrint.
 - `catalogo.py`: lógica pura de datos (leer/cruzar Excel, formato de precio, buscar foto por SKU). Todo lo testeable va acá.
 - `style.css`: estilos de las **hojas del catálogo** (vista previa y PDF) y del visor (`@media screen`, no sale en el PDF).
+  Cada `.pagina` mide una hoja A4 real en mm (`medidas_hoja` en catalogo.py), con un salto de página por hoja; el visor
+  la achica con `zoom` para que entre. Así la vista previa es igual al PDF. Plantillas: clases `.tpl-*` en cada hoja;
+  colores y medidas llegan como variables CSS desde app.py. En WeasyPrint evitar `max-height` en % dentro de flex (deforma).
 - `ui.css` + `.streamlit/config.toml`: estilos de la **app en pantalla**. El tema (colores, fuentes Inter/Montserrat, radios)
   va en config.toml; ui.css solo cubre lo que el tema no puede. El botón principal lleva texto oscuro: blanco sobre el naranja da 2,2:1.
 - `tests/`: pytest sobre `catalogo.py`.
@@ -39,6 +42,5 @@ Repo: github.com/facundoandrisani/zambascotillon-generador-catalogo (rama `main`
 - Todo texto del usuario o del Excel que va al HTML pasa por `esc()` (app.py).
 
 ## Pendientes conocidos
-- Los selectores "Estilo de partida" (plantillas) y "Orientación de Hoja" no se usan todavía.
 - El placeholder de `via.placeholder.com` ya no funciona (productos sin foto salen sin imagen).
-- `st.components.v1.html` está deprecado en Streamlit 1.64: migrar a `st.iframe`.
+- Los productos se ordenan como texto ("Modelo 10" antes que "Modelo 2").

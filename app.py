@@ -6,9 +6,17 @@ import os
 import zipfile
 
 import streamlit as st
-import streamlit.components.v1 as components
 
-from catalogo import armar_catalogo, format_precio, imagen_de_producto, imagenes_de_zip, leer_excels
+from catalogo import (
+    armar_catalogo,
+    filas_maximas,
+    format_precio,
+    imagen_de_producto,
+    imagenes_de_zip,
+    leer_excels,
+    medidas_hoja,
+    oscurecer,
+)
 
 # --- IMPORTACIÓN SEGURA DE WEASYPRINT ---
 try:
@@ -69,13 +77,27 @@ FONDO_UNICO = "Un solo color"
 FONDO_BLANCO = "Sin fondo"
 FOTO_CONTAIN = "Entera, sin recortar"
 FOTO_COVER = "Llenar el recuadro (recorta)"
+# Nombre visible -> (clase CSS en style.css, descripción corta)
+PLANTILLAS = {
+    "Zambas Oficial": ("tpl-oficial", "Montserrat, fotos en círculo y precio en pastilla."),
+    "Grilla Comercial": ("tpl-comercial", "Tarjetas con borde, encabezado en color: ideal para muchos productos."),
+    "Editorial": ("tpl-editorial", "Títulos con serif, texto a la izquierda y precio sin fondo."),
+    "Minimalista": ("tpl-minimal", "Mucho aire, tipografía chica y sin pastillas."),
+}
 
 # --- BARRA LATERAL: DISEÑO DEL CATÁLOGO ---
 with st.sidebar:
     st.header("Diseño del catálogo")
     st.caption("Los cambios se ven al instante en la vista previa.")
 
-    with st.expander("Portada", expanded=True):
+    with st.expander("Plantilla", expanded=True):
+        plantilla = st.selectbox("Estilo", list(PLANTILLAS))
+        clase_tpl, desc_tpl = PLANTILLAS[plantilla]
+        st.caption(desc_tpl)
+        orientacion = st.radio("Orientación", ["Vertical", "Horizontal"], horizontal=True)
+        horizontal = orientacion == "Horizontal"
+
+    with st.expander("Portada"):
         incluir_portada = st.checkbox("Incluir portada", value=True)
         subtitulo_portada = "Catálogo Oficial de Productos"
         archivo_portada = None
@@ -103,28 +125,24 @@ with st.sidebar:
 
     with st.expander("Grilla y fotos"):
         num_cols = st.slider("Productos por fila", 1, 4, 3)
-        num_rows = st.slider("Filas por hoja", 1, 4, 2)
+        # En horizontal entran menos filas: el máximo sale de las medidas reales de la hoja.
+        max_filas = filas_maximas(horizontal)
+        st.session_state.filas = min(st.session_state.get("filas", 2), max_filas)
+        num_rows = st.slider(
+            "Filas por hoja", 1, max_filas, key="filas",
+            help=f"En horizontal entran hasta {max_filas} filas." if horizontal else None,
+        )
         prods_por_pagina = num_cols * num_rows
         fit_imagen = st.radio("Foto del producto", [FOTO_CONTAIN, FOTO_COVER])
         object_fit_css = "contain" if fit_imagen == FOTO_CONTAIN else "cover"
         usar_circulo_foto = st.checkbox("Foto dentro de un círculo blanco", value=True)
         mostrar_logo_header = st.checkbox("Logo en el encabezado de cada hoja", value=True)
-        st.radio(
-            "Orientación", ["Vertical", "Horizontal"], horizontal=True, disabled=True,
-            help="Próximamente. Por ahora el catálogo sale en vertical.",
-        )
 
     with st.expander("Textos y datos"):
         titulo_pdf = st.text_input("Marca en portada y encabezados", value="ZAMBAS")
         mostrar_sku = st.checkbox("Mostrar código", value=True)
         mostrar_stock = st.checkbox("Mostrar estado de stock", value=True)
         mostrar_precio = st.checkbox("Mostrar precio", value=True)
-
-    with st.expander("Plantilla"):
-        st.selectbox(
-            "Estilo", ["Zambas Oficial", "Grilla Comercial", "Editorial", "Minimalista"], disabled=True,
-            help="Próximamente. Por ahora se usa el estilo Zambas Oficial.",
-        )
 
 PASTEL_COLORS = ["#FDEEF0", "#EEF2FD", "#EDF7ED", "#FFF5EA", "#F5EEFA", "#EBF7F8"]
 
@@ -244,18 +262,25 @@ with col_left:
 # --- ARMADO DEL CATÁLOGO (HTML de cada hoja) ---
 css_content = leer_texto("style.css")
 
-box_h = "165px" if num_rows <= 2 else "115px"
-circle_s = "110px" if num_rows <= 2 else "80px"
-
+# Medidas reales de la hoja (mm): las mismas para la vista previa y el PDF.
+med = medidas_hoja(horizontal, num_cols, num_rows, mostrar_sku, mostrar_stock, mostrar_precio)
+foto_css = (
+    ".imagen-producto { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; }"
+    if object_fit_css == "cover" else ".imagen-producto { object-fit: contain; }"
+)
 dynamic_css = f"""
 {css_content}
-.grilla {{ grid-template-columns: repeat({num_cols}, 1fr) !important; }}
-.box-imagen {{ height: {box_h} !important; }}
-.circulo-imagen {{ width: {circle_s} !important; height: {circle_s} !important; }}
-.imagen-producto {{ object-fit: {object_fit_css} !important; }}
-.precio-pill {{ background: {color_precio_bg} !important; color: {color_precio_txt} !important; }}
-.header-cat {{ border-bottom-color: {color_precio_bg} !important; }}
-.pagina {{ background-color: {color_fondo_hoja} !important; color: {color_texto_principal} !important; }}
+@page {{ size: A4 {"landscape" if horizontal else "portrait"}; margin: 0; }}
+.pagina {{
+    --hoja-ancho: {med['ancho']}mm; --hoja-alto: {med['alto']}mm;
+    --caja-alto: {med['caja_alto']}mm; --circulo: {med['circulo']}mm;
+    --gap-filas: {med['gap_filas']}mm; --gap-columnas: {med['gap_columnas']}mm;
+    --portada-img-alto: {med['portada_img_alto']}mm;
+    --fondo: {color_fondo_hoja}; --tinta: {color_texto_principal};
+    --acento: {color_precio_bg}; --acento-texto: {color_precio_txt}; --acento-fuerte: {oscurecer(color_precio_bg)};
+}}
+.grilla {{ grid-template-columns: repeat({num_cols}, minmax(0, 1fr)); }}
+{foto_css}
 """
 
 titulo_html = esc(titulo_pdf)
@@ -265,7 +290,7 @@ paginas_html = []
 if incluir_portada:
     if modo_img_portada == PORTADA_FONDO and src_portada:
         paginas_html.append(f"""
-        <div class="pagina portada portada-fullbleed" style="background-image: url('{src_portada}');">
+        <div class="pagina portada portada-fullbleed {clase_tpl}" style="background-image: url('{src_portada}');">
             <div class="portada-overlay">
                 <div class="titulo-portada">{titulo_html}</div>
                 <div class="subtitulo-portada">{subtitulo_html}</div>
@@ -274,7 +299,7 @@ if incluir_portada:
     else:
         img_html = f'<img class="img-portada" src="{src_portada}" alt="">' if (src_portada and modo_img_portada == PORTADA_CENTRADA) else ''
         paginas_html.append(f"""
-        <div class="pagina portada">
+        <div class="pagina portada {clase_tpl}">
             <div class="titulo-portada">{titulo_html}</div>
             <div class="subtitulo-portada">{subtitulo_html}</div>
             {img_html}
@@ -288,7 +313,7 @@ for rubro, df_rubro in df_exportar.groupby('Rubro'):
     for page_idx in range(0, len(productos), prods_por_pagina):
         chunk_productos = productos[page_idx:page_idx + prods_por_pagina]
 
-        h_code = '<div class="pagina">'
+        h_code = f'<div class="pagina {clase_tpl}">'
         header_title = " — ".join(esc(t) for t in (titulo_pdf, rubro) if t)
         h_code += f'<div class="header-cat"><h1>{header_title}</h1>{header_logo_tag}</div>'
         h_code += '<div class="grilla">'
@@ -401,6 +426,7 @@ with col_right:
             <script>
                 var actual = 0;
                 var total = {total_hojas};
+                var anchoHojaPx = {med['ancho'] * 96 / 25.4:.1f};
                 function irA(idx) {{
                     if (isNaN(idx)) idx = actual;
                     idx = Math.max(0, Math.min(total - 1, idx));
@@ -412,15 +438,27 @@ with col_right:
                     document.getElementById('btn-prev').disabled = (idx === 0);
                     document.getElementById('btn-next').disabled = (idx === total - 1);
                     document.getElementById('estado').textContent = 'Hoja ' + (idx + 1) + ' de ' + total;
+                    try {{ sessionStorage.setItem('zambas-hoja', String(idx)); }} catch (e) {{}}
+                }}
+                // La hoja mide su tamaño A4 real; acá se achica para que entre en el ancho disponible.
+                function ajustar() {{
+                    var escala = Math.min(1, (document.body.clientWidth - 32) / anchoHojaPx);
+                    document.querySelectorAll('.pagina').forEach(function (p) {{ p.style.zoom = escala; }});
                 }}
                 document.addEventListener('keydown', function (e) {{
                     if (e.target.tagName === 'INPUT') return;
                     if (e.key === 'ArrowLeft') irA(actual - 1);
                     if (e.key === 'ArrowRight') irA(actual + 1);
                 }});
+                window.addEventListener('resize', ajustar);
+                ajustar();
+                // Al cambiar un ajuste la vista previa se vuelve a dibujar: se queda en la hoja que estabas mirando.
+                var guardada = 0;
+                try {{ guardada = parseInt(sessionStorage.getItem('zambas-hoja') || '0', 10); }} catch (e) {{}}
+                if (guardada > 0) irA(guardada);
             </script>
         </body>
         </html>
         """
-        components.html(js_viewer_html, height=900, scrolling=True)
+        st.iframe(js_viewer_html, height="content")
         st.caption("Tip: con las flechas ← → del teclado pasás de hoja (hacé clic en la vista previa primero).")

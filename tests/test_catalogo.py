@@ -8,11 +8,14 @@ import pytest
 from catalogo import (
     IMAGEN_SIN_FOTO,
     armar_catalogo,
+    filas_maximas,
     format_precio,
     imagen_de_producto,
     imagenes_de_zip,
     leer_excels,
+    medidas_hoja,
     normalizar_sku,
+    oscurecer,
 )
 
 ENCABEZADO_STOCK = ['Código Producto', 'Rubro', 'Stock Disponible']
@@ -157,6 +160,43 @@ def test_format_precio_con_tipo_raro_no_rompe():
             return 'raro'
 
     assert format_precio(Raro()) == '$raro'
+
+
+# --- medidas de la hoja y colores ---
+
+@pytest.mark.parametrize('horizontal', [False, True])
+@pytest.mark.parametrize('columnas', [1, 3, 4])
+@pytest.mark.parametrize('visibles', [(True, True, True), (False, False, False)])
+def test_medidas_hoja_hasta_filas_maximas_entran_en_la_hoja(horizontal, columnas, visibles):
+    # Regresión: en horizontal con 4 filas la última fila se salía de la hoja.
+    for filas in range(1, filas_maximas(horizontal, *visibles) + 1):
+        m = medidas_hoja(horizontal, columnas, filas, *visibles)
+        alto_util = m['alto'] - 2 * 10 - 19
+        ocupado = filas * (m['caja_alto'] + m['alto_texto']) + m['gap_filas'] * (filas - 1)
+        assert ocupado <= alto_util + 0.5, (filas, ocupado, alto_util)
+        assert m['circulo'] <= m['caja_alto']
+
+
+def test_filas_maximas_horizontal_con_todos_los_datos_es_menos_que_vertical():
+    assert filas_maximas(False) == 4
+    assert filas_maximas(True) < 4
+    assert filas_maximas(True, False, False, False) >= filas_maximas(True)
+
+
+def test_medidas_hoja_orientacion_cambia_ancho_y_alto():
+    assert (medidas_hoja(False, 3, 2)['ancho'], medidas_hoja(False, 3, 2)['alto']) == (210, 297)
+    assert (medidas_hoja(True, 3, 2)['ancho'], medidas_hoja(True, 3, 2)['alto']) == (297, 210)
+
+
+def test_medidas_hoja_menos_datos_visibles_da_mas_lugar_a_la_foto():
+    con_todo = medidas_hoja(False, 3, 3)
+    sin_datos = medidas_hoja(False, 3, 3, mostrar_sku=False, mostrar_stock=False, mostrar_precio=False)
+    assert sin_datos['caja_alto'] > con_todo['caja_alto']
+
+
+def test_oscurecer_da_un_color_valido_y_mas_oscuro():
+    assert oscurecer('#F29F05') == '#A96F04'
+    assert oscurecer('#ffffff', 0.5) == '#808080'
 
 
 # --- imágenes ---

@@ -1,51 +1,373 @@
 /* ==========================================================================
    ESTILOS DEL CATÁLOGO: hojas A4 de la vista previa y del PDF (WeasyPrint).
    Los estilos de la app en pantalla están en ui.css.
+
+   Cada .pagina mide exactamente una hoja A4 (en mm), igual en la vista previa
+   y en el PDF; el visor la escala para que entre en pantalla. El tamaño, la
+   orientación, la grilla y los colores elegidos llegan desde app.py como
+   variables CSS (--hoja-ancho, --tinta, --acento, ...). Las plantillas son
+   clases en la hoja: .tpl-oficial, .tpl-comercial, .tpl-editorial, .tpl-minimal.
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap');
-
-/* --- 1. TIPOGRAFÍA Y COLOR BASE DE LAS HOJAS --- */
-h1, h2, h3, h4, h5, h6, p, span, label, div {
-    color: #1A1A1A !important;
-    font-family: 'Montserrat', sans-serif;
-}
-
-/* --- 4. CONFIGURACIÓN DE IMPRESIÓN WEASYPRINT --- */
-@page {
-    size: A4 portrait;
-    margin: 10mm 12mm;
-}
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap');
 
 * {
     box-sizing: border-box;
 }
 
-/* --- 5. VISTA PREVIA A4 RESPONSIVA (PROPORCIÓN EXACTA UNIFICADA) --- */
+/* Sin el margen por defecto del navegador: si no, en el PDF cada hoja se corre 8px y se corta el borde. */
+html,
+body {
+    margin: 0;
+    padding: 0;
+}
+
+/* --- 1. LA HOJA --- */
+.pagina {
+    width: var(--hoja-ancho);
+    height: var(--hoja-alto);
+    padding: 10mm;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    background-color: var(--fondo);
+    color: var(--tinta);
+    font-family: var(--fuente-texto);
+    break-after: page;
+    page-break-after: always;
+}
+.pagina:last-child {
+    break-after: auto;
+    page-break-after: auto;
+}
+
+/* --- 2. ENCABEZADO DE CADA HOJA --- */
+.header-cat {
+    height: 14mm;
+    margin-bottom: 5mm;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4mm;
+    flex-shrink: 0;
+}
+.header-cat h1 {
+    margin: 0;
+    font-family: var(--fuente-titulos);
+    color: var(--tinta);
+}
+.header-logo-img {
+    height: 9mm;
+    width: auto;
+}
+
+/* --- 3. GRILLA Y TARJETAS --- */
+.grilla {
+    display: grid;
+    gap: var(--gap-filas) var(--gap-columnas);
+    align-content: start;
+}
+.tarjeta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    min-width: 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+.box-imagen {
+    width: 100%;
+    height: var(--caja-alto);
+    margin-bottom: 2mm;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.circulo-imagen {
+    width: var(--circulo);
+    height: var(--circulo);
+    border-radius: 50%;
+    background: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.imagen-producto {
+    max-width: 88%;
+    max-height: 88%;
+    width: auto;
+    height: auto;
+    display: block;
+    margin: auto;
+}
+.titulo {
+    width: 100%;
+    font-size: 8.5pt;
+    font-weight: 600;
+    line-height: 1.25;
+    height: 2.5em;
+    overflow: hidden;
+    margin-bottom: 1mm;
+    color: var(--tinta);
+}
+.sku {
+    font-size: 6.5pt;
+    font-weight: 500;
+    opacity: 0.7;
+    margin-bottom: 0.6mm;
+}
+.stock-verde,
+.stock-naranja {
+    font-size: 6.5pt;
+    font-weight: 600;
+    margin-bottom: 1.5mm;
+}
+.stock-verde { color: #2B7A3D; }
+.stock-naranja { color: #C2410C; }
+.precio-pill {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 11pt;
+    font-variant-numeric: tabular-nums;
+    background: var(--acento);
+    color: var(--acento-texto);
+    padding: 1mm 4mm;
+    border-radius: 99px;
+}
+
+/* --- 4. PORTADA --- */
+.portada {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 4mm;
+}
+.titulo-portada {
+    font-family: var(--fuente-titulos);
+    color: var(--acento-fuerte);
+    line-height: 1.05;
+}
+.subtitulo-portada {
+    font-size: 10pt;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    opacity: 0.8;
+}
+.img-portada {
+    /* Alto máximo en mm (no en %): WeasyPrint deforma la imagen con % dentro de un flex. */
+    max-width: 70%;
+    max-height: var(--portada-img-alto);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+    margin-top: 8mm;
+}
+.portada-fullbleed {
+    padding: 0;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+.portada-overlay {
+    width: 80%;
+    padding: 10mm 8mm;
+    border-radius: 3mm;
+    background: rgba(0, 0, 0, 0.6);
+}
+.portada-overlay .titulo-portada,
+.portada-overlay .subtitulo-portada {
+    color: #FFFFFF;
+}
+
+/* ==========================================================================
+   PLANTILLAS
+   ========================================================================== */
+
+/* --- Zambas Oficial: la de siempre, ordenada --- */
+.tpl-oficial {
+    --fuente-texto: 'Montserrat', sans-serif;
+    --fuente-titulos: 'Montserrat', sans-serif;
+}
+.tpl-oficial .header-cat { border-bottom: 0.6mm solid var(--acento); }
+.tpl-oficial .header-cat h1 {
+    font-size: 13pt;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.tpl-oficial .box-imagen { border-radius: 3mm; }
+.tpl-oficial .titulo { text-transform: uppercase; }
+.tpl-oficial.portada { border: 2mm solid var(--acento); }
+.tpl-oficial .titulo-portada {
+    font-size: 30pt;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+/* --- Grilla Comercial: lista de precios densa y clara --- */
+.tpl-comercial {
+    --fuente-texto: 'Inter', sans-serif;
+    --fuente-titulos: 'Inter', sans-serif;
+}
+.tpl-comercial .header-cat {
+    padding: 0 4mm;
+    border-radius: 1.5mm;
+    background: var(--acento);
+}
+.tpl-comercial .header-cat h1 {
+    font-size: 13pt;
+    font-weight: 700;
+    color: var(--acento-texto);
+}
+.tpl-comercial .tarjeta {
+    align-items: stretch;
+    text-align: left;
+    padding: 2mm;
+    border: 0.3mm solid #E2DCD3;
+    border-radius: 1.5mm;
+}
+.tpl-comercial .box-imagen { border-radius: 1mm; }
+.tpl-comercial .titulo { font-weight: 600; }
+.tpl-comercial .precio-pill {
+    align-self: flex-start;
+    border-radius: 1mm;
+    padding: 1mm 3mm;
+    margin-top: auto;
+}
+.tpl-comercial.portada {
+    justify-content: flex-start;
+    padding-top: 0;
+}
+.tpl-comercial.portada::before {
+    content: "";
+    display: block;
+    width: calc(100% + 20mm);
+    height: 18mm;
+    margin: 0 -10mm 30mm;
+    background: var(--acento);
+}
+.tpl-comercial .titulo-portada {
+    font-size: 34pt;
+    font-weight: 700;
+    color: var(--tinta);
+}
+
+/* --- Editorial: revista, títulos con serif --- */
+.tpl-editorial {
+    --fuente-texto: 'Inter', sans-serif;
+    --fuente-titulos: 'Playfair Display', serif;
+}
+.tpl-editorial .header-cat {
+    border-bottom: 0.3mm solid var(--tinta);
+    align-items: flex-end;
+    padding-bottom: 2mm;
+}
+.tpl-editorial .header-cat h1 {
+    font-size: 20pt;
+    font-weight: 700;
+}
+.tpl-editorial .tarjeta {
+    align-items: flex-start;
+    text-align: left;
+}
+.tpl-editorial .titulo {
+    font-family: 'Playfair Display', serif;
+    font-size: 10pt;
+    font-weight: 600;
+}
+.tpl-editorial .precio-pill {
+    background: none;
+    color: var(--acento-fuerte);
+    padding: 0;
+    font-family: 'Playfair Display', serif;
+    font-size: 13pt;
+}
+.tpl-editorial.portada {
+    align-items: flex-start;
+    justify-content: flex-end;
+    text-align: left;
+    padding: 18mm;
+}
+.tpl-editorial .titulo-portada {
+    font-size: 54pt;
+    font-weight: 700;
+    color: var(--tinta);
+}
+.tpl-editorial .subtitulo-portada {
+    font-family: 'Playfair Display', serif;
+    font-style: italic;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 14pt;
+    padding-top: 4mm;
+    border-top: 0.3mm solid var(--tinta);
+}
+.tpl-editorial .img-portada {
+    order: -1;
+    margin: 0 0 auto;
+}
+
+/* --- Minimalista: mucho aire, sin cajas --- */
+.tpl-minimal {
+    --fuente-texto: 'Inter', sans-serif;
+    --fuente-titulos: 'Inter', sans-serif;
+}
+.tpl-minimal .header-cat h1 {
+    font-size: 8pt;
+    font-weight: 600;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+}
+.tpl-minimal .header-logo-img { height: 6mm; }
+.tpl-minimal .titulo { font-weight: 500; }
+.tpl-minimal .precio-pill {
+    background: none;
+    color: var(--tinta);
+    padding: 0;
+    font-size: 10pt;
+    font-weight: 600;
+}
+.tpl-minimal .titulo-portada {
+    font-size: 16pt;
+    font-weight: 600;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: var(--tinta);
+}
+.tpl-minimal .subtitulo-portada {
+    font-size: 8pt;
+    letter-spacing: 0.25em;
+}
+
+/* ==========================================================================
+   VISOR DE LA VISTA PREVIA (solo pantalla; no sale en el PDF)
+   ========================================================================== */
 @media screen {
-    .pagina {
-        width: 100%;
-        max-width: 650px;
-        aspect-ratio: 210 / 297;
-        background-color: #FFFFFF !important;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-        border-radius: 4px;
-        margin: 0 auto;
-        padding: 8mm 10mm;
-        box-sizing: border-box;
-        overflow: hidden;
-        position: relative;
-    }
-    
-    /* Visor de la vista previa (solo pantalla; no sale en el PDF) */
     body.visor {
         margin: 0;
         padding: 16px 16px 24px;
         background: #F1ECE4;
     }
+    .page-item {
+        display: flex;
+        justify-content: center;
+    }
+    .page-item[hidden] {
+        display: none;
+    }
+    .page-item .pagina {
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+    }
     .nav-js-bar {
         width: 100%;
-        max-width: 650px;
+        max-width: 794px;
         margin: 0 auto 16px;
         display: flex;
         align-items: center;
@@ -53,6 +375,7 @@ h1, h2, h3, h4, h5, h6, p, span, label, div {
         gap: 12px;
         font-family: 'Montserrat', sans-serif;
         font-size: 13px;
+        color: #1F1A17;
     }
     .nav-js-bar .contador {
         display: flex;
@@ -66,7 +389,7 @@ h1, h2, h3, h4, h5, h6, p, span, label, div {
         border: 1px solid #CFC4B6;
         border-radius: 10px;
         background: #FFFFFF;
-        color: #1F1A17 !important;
+        color: #1F1A17;
         font: 600 13px 'Montserrat', sans-serif;
         cursor: pointer;
         touch-action: manipulation;
@@ -93,180 +416,10 @@ h1, h2, h3, h4, h5, h6, p, span, label, div {
         border-radius: 8px;
         font: 600 13px 'Montserrat', sans-serif;
         font-variant-numeric: tabular-nums;
-        background-color: #FFFFFF !important;
-        color: #1F1A17 !important;
+        background-color: #FFFFFF;
+        color: #1F1A17;
     }
     @media (prefers-reduced-motion: reduce) {
         .btn-nav { transition: none; }
     }
-}
-
-/* --- 6. PORTADA SOBRIA Y ENCUADRADA --- */
-.portada {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-    box-sizing: border-box;
-    position: relative;
-    overflow: hidden;
-    border: 6px solid #F29F05;
-    background-color: #FFFFFF !important;
-}
-
-.portada-fullbleed {
-    background-size: cover !important;
-    background-position: center !important;
-    background-repeat: no-repeat !important;
-    border: none !important;
-}
-
-.portada-overlay {
-    background: rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(4px);
-    color: #ffffff !important;
-    padding: 25px 20px;
-    border-radius: 8px;
-    width: 85%;
-    text-align: center;
-}
-
-.titulo-portada {
-    font-size: 26px !important;
-    font-weight: 600 !important;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    margin-bottom: 8px;
-    color: #F29F05 !important;
-}
-
-.subtitulo-portada {
-    font-size: 12px !important;
-    font-weight: 400 !important;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    opacity: 0.85;
-    margin-bottom: 15px;
-}
-
-.img-portada {
-    max-width: 70%;
-    max-height: 85mm;
-    width: auto;
-    height: auto;
-    object-fit: contain;
-    display: block;
-    margin: 10px auto;
-}
-
-/* --- 7. HOJAS Y PRODUCTOS --- */
-.header-cat {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 12px;
-    padding-bottom: 6px;
-    border-bottom: 2px solid #F29F05;
-}
-
-.header-cat h1 {
-    font-size: 16px !important;
-    font-weight: 600 !important;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    color: #1A1A1A !important;
-    margin: 0;
-}
-
-.header-logo-img {
-    height: 30px;
-    width: auto;
-    object-fit: contain;
-}
-
-.grilla {
-    display: grid;
-    gap: 14px 10px;
-}
-
-.tarjeta {
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    page-break-inside: avoid;
-}
-
-.box-imagen {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 6px;
-    overflow: hidden;
-    position: relative;
-    border-radius: 8px;
-}
-
-.circulo-imagen {
-    border-radius: 50%;
-    background: #ffffff !important;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.04);
-}
-
-.imagen-producto {
-    max-width: 90%;
-    max-height: 90%;
-    width: auto;
-    height: auto;
-    object-fit: contain;
-    display: block;
-    margin: auto;
-}
-
-.titulo {
-    font-size: 10px !important;
-    font-weight: 600 !important;
-    text-transform: uppercase;
-    color: #1A1A1A !important;
-    line-height: 1.2;
-    height: 2.4em;
-    overflow: hidden;
-    margin-bottom: 3px;
-}
-
-.sku {
-    font-size: 8.5px !important;
-    color: #666666 !important;
-    font-weight: 500;
-    margin-bottom: 2px;
-}
-
-.stock-verde {
-    color: #2B8A3E !important;
-    font-weight: 600;
-    font-size: 8.5px;
-    margin-bottom: 4px;
-}
-
-.stock-naranja {
-    color: #E65100 !important;
-    font-weight: 600;
-    font-size: 8.5px;
-    margin-bottom: 4px;
-}
-
-.precio-pill {
-    background: linear-gradient(135deg, #F29F05, #FF0066) !important;
-    color: #FFFFFF !important;
-    font-size: 13px !important;
-    font-weight: 600 !important;
-    padding: 4px 14px;
-    border-radius: 16px;
-    display: inline-block;
 }
