@@ -173,34 +173,36 @@ def indice_zip(archivo_zip, max_bytes=MAX_BYTES_ZIP, max_archivos=MAX_ARCHIVOS_Z
     if total > max_bytes:
         raise ValueError(f"El ZIP descomprimido pesa {total // (1024 * 1024)} MB; el máximo es {max_bytes // (1024 * 1024)} MB.")
 
-    codigos, nombres = {}, {}
+    exactos, codigos, nombres = {}, {}, {}
     for info in imagenes:
         base = os.path.splitext(os.path.basename(info.filename))[0].strip().lower()
+        exactos.setdefault(base, info.filename)
         if base.isdigit():
             codigos.setdefault(_sin_ceros(base), info.filename)
         else:
-            codigos.setdefault(base, info.filename)
             nombres.setdefault(_slug_de_foto(slug(base)), info.filename)
-    return {'codigos': codigos, 'nombres': nombres}
+    return {'exactos': exactos, 'codigos': codigos, 'nombres': nombres}
 
 
 def buscar_foto(sku, nombre, indice):
     """Archivo del ZIP que corresponde al producto, o None. Prueba, en orden:
 
-    1. el código (ignorando ceros a la izquierda: "00113" encuentra "113.webp");
+    1. el código exacto ("00133" -> "00133.webp");
     2. el nombre del producto igual al nombre de la foto ("PULSERA QUIMICA X50" -> "pulsera-quimica-x50-0.webp");
-    3. un nombre de foto que empieza como el del producto (o al revés), solo si hay una única coincidencia
+    3. el código ignorando ceros a la izquierda ("00113" -> "113.webp"). Va después del nombre porque en las
+       fotos a veces es otro producto ("373.webp" son globos, el 00373 es un delantal con foto por nombre);
+    4. un nombre de foto que empieza como el del producto (o al revés), solo si hay una única coincidencia
        y el nombre tiene al menos 3 palabras, para no pegar fotos de otro producto.
     """
     codigo = str(sku).strip().lower()
-    encontrado = indice['codigos'].get(_sin_ceros(codigo) if codigo.isdigit() else codigo)
-    if encontrado:
-        return encontrado
     s = slug(nombre)
-    if not s:
-        return None
-    if s in indice['nombres']:
-        return indice['nombres'][s]
+    encontrado = (
+        indice['exactos'].get(codigo)
+        or (indice['nombres'].get(s) if s else None)
+        or (indice['codigos'].get(_sin_ceros(codigo)) if codigo.isdigit() else None)
+    )
+    if encontrado or not s:
+        return encontrado
     if s.count('-') >= 2:
         candidatos = [f for k, f in indice['nombres'].items() if k.startswith(s + '-') or s.startswith(k + '-')]
         if len(candidatos) == 1:
